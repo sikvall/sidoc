@@ -21,9 +21,14 @@ Buggfixar i bakgrundsdemonen, bokparsern, byggsystemet och MathML-konverteraren,
 - **Kompletterad MathML-pilmappning (`src/mathml2tex.py`):** Lade till Unicode-mappning för `\Leftarrow`, `\uparrow`, `\downarrow` och `\hookleftarrow`.
 - **Header- och versionsberoenden i `Makefile`:** `src/sidocd.o`, `src/watcher.o` och `src/queue.o` har nu explicita beroenden på `.h`-filer och `VERSION` så att `make` alltid kompilerar om vid versions- eller headerändringar.
 
-### Dokumentation
+### Dokumentation & tester
 
-- **Kompletterade manualer (`original/manual-se.md`, `original/manual-en.md`):** Uppdaterad sammanfattning (`abstract`), katalogöversikt med `original/example-book/`, `-v/--version`-flaggan i snabbstart och flaggtabell, bildsökvägar (`--resource-path`), YAML som kolon-användning, uppdaterad 5-stegsbeskrivning av testsviten samt felsökning för flerkapitelsböcker.
+- **Kompletterade manualer (`original/manual-se.md`, `original/manual-en.md`):**
+  - Nytt eget kapitel om **Diagramstöd (Graphviz, Mermaid och PlantUML)** med live-renderat Graphviz-exempel, installationsanvisningar för `mmdc` samt jämförelsetabell.
+  - Dokumentation för valbara format (`formats:` i YAML-referens + recept) och felloggar (`rendered/<namn>.err`).
+  - Uppdaterad sammanfattning (`abstract`), katalogöversikt med `original/example-book/`, `-v/--version`-flaggan i snabbstart och flaggtabell, bildsökvägar (`--resource-path`), YAML som kolon-användning samt felsökning för flerkapitelsböcker.
+- **Exempeldokument (`original/example.md`):** Lade till avsnittet **Diagramexempel (Graphviz)** samt utkommenterat `formats: [pdf]`-exempel i frontmatter.
+- **Utökad testsvit (`tests/run_tests.sh`):** Nya automatiserade tester för `formats: [pdf]`, skapande och automatisk borttagning av `.err`-felloggar samt Graphviz `dot`-diagram i både EPUB och PDF (totalt 16 tester).
 
 ## [0.2.0] - 2026-12-30
 
