@@ -5,6 +5,8 @@
 to: epub3
 standalone: true
 toc: true
-epub-chapter-level: 2
+number-sections: true
+epub-title-page: true
+epub-chapter-level: 1
 css:
   - config/epub.css

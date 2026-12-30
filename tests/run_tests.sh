@@ -132,12 +132,42 @@ else
 fi
 rm -f "$TMP_EN_MD" "$TMP_EN_YAML" rendered/_test_en_override.epub rendered/_test_en_override.pdf
 
-echo "=== 4. End-to-end C11 daemon test (bin/sidocd -d) ==="
+echo "=== 4. Multi-chapter book render: original/example-book/book.yaml ==="
+./bin/sidoc-render original/example-book/book.yaml
+
+if [[ -s rendered/example-book.epub && -s rendered/example-book.pdf ]]; then
+  ok "rendered/example-book.{epub,pdf} created from book.yaml"
+else
+  fail "rendered/example-book.{epub,pdf} missing or empty"
+fi
+
+python3 - <<'PY'
+import zipfile
+
+with zipfile.ZipFile("rendered/example-book.epub", "r") as zf:
+    nav = zf.read("EPUB/nav.xhtml").decode("utf-8")
+    assert "Inledning" in nav, "Chapter 1 missing from book TOC"
+    assert "Kapitelstruktur" in nav, "Chapter 2 missing from book TOC"
+    assert "Bilaga i underkatalog" in nav, "Chapter 3 (subdirectory) missing from book TOC"
+    assert "section-header-number" in nav, "Section numbers missing from book TOC"
+    title_page = zf.read("EPUB/text/title_page.xhtml").decode("utf-8")
+    assert "Sidoc Exempelbok" in title_page, "Book title missing from EPUB title page"
+PY
+if head -c 5 rendered/example-book.pdf | grep -q "%PDF-"; then
+  ok "Multi-chapter book EPUB (TOC, chapters, title page) and PDF verified"
+else
+  fail "rendered/example-book.pdf is not a valid PDF"
+fi
+
+echo "=== 5. End-to-end C11 daemon test (bin/sidocd -d, files + book subdir) ==="
 PIDFILE="/tmp/sidocd-test-$$.pid"
 LOGFILE="/tmp/sidocd-test-$$.log"
 DAEMON_MD="original/_test_daemon_live.md"
 DAEMON_EPUB="rendered/_test_daemon_live.epub"
 DAEMON_PDF="rendered/_test_daemon_live.pdf"
+DAEMON_BOOK_DIR="original/_test_daemon_book"
+DAEMON_BOOK_EPUB="rendered/_test_daemon_book.epub"
+DAEMON_BOOK_PDF="rendered/_test_daemon_book.pdf"
 
 cleanup_daemon() {
   if [[ -f "$PIDFILE" ]]; then
@@ -148,7 +178,8 @@ cleanup_daemon() {
       sleep 0.5
     fi
   fi
-  rm -f "$PIDFILE" "$LOGFILE" "$DAEMON_MD" "$DAEMON_EPUB" "$DAEMON_PDF"
+  rm -rf "$PIDFILE" "$LOGFILE" "$DAEMON_MD" "$DAEMON_EPUB" "$DAEMON_PDF" \
+         "$DAEMON_BOOK_DIR" "$DAEMON_BOOK_EPUB" "$DAEMON_BOOK_PDF" "rendered/_test_daemon_book"
 }
 trap cleanup_daemon EXIT
 
@@ -201,10 +232,42 @@ else
   fail "Timed out waiting for sidocd to render $DAEMON_MD"
 fi
 
+# Create a book directory with a nested chapter subdirectory and verify daemon builds the combined book
+mkdir -p "$DAEMON_BOOK_DIR/chapters"
+cat > "$DAEMON_BOOK_DIR/chapters/01-kap.md" <<'MD'
+# Kapitel i underkatalog
+
+Test av bokbevakning i underkatalog: $\leftarrow$.
+MD
+cat > "$DAEMON_BOOK_DIR/book.yaml" <<'YAML'
+title: "Daemon Book Test"
+author: "Test Runner"
+lang: sv
+chapters:
+  - chapters/01-kap.md
+YAML
+
+BOOK_FOUND=0
+for _ in $(seq 1 120); do
+  if [[ -s "$DAEMON_BOOK_EPUB" && -s "$DAEMON_BOOK_PDF" ]]; then
+    BOOK_FOUND=1
+    break
+  fi
+  sleep 0.25
+done
+
+if [[ "$BOOK_FOUND" -eq 1 && ! -e "rendered/_test_daemon_book/chapters/01-kap.epub" ]]; then
+  ok "sidocd automatically rendered multi-chapter book from nested subdirectory"
+else
+  echo "--- Daemon log ---" >&2
+  cat "$LOGFILE" >&2 || true
+  fail "Timed out or rendered individual chapter instead of combined book"
+fi
+
 # Stop daemon cleanly via SIGTERM
 kill -TERM "$DPID"
 STOPPED=0
-for _ in $(seq 1 30); do
+for _ in $(seq 1 100); do
   if ! kill -0 "$DPID" 2>/dev/null && [[ ! -f "$PIDFILE" ]]; then
     STOPPED=1
     break

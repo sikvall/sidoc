@@ -3,7 +3,7 @@
 # eller direkt i respektive .md-fils YAML-frontmatter.
 
 lang: sv
-documentclass: article
+documentclass: report
 papersize: a4
 fontsize: 10pt
 linestretch: 1.05

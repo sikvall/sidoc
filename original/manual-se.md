@@ -198,7 +198,7 @@ ger en klassisk Palatino-typografi på A4 med svenska som standardspråk:
 | Nyckel | Standardvärde | Beskrivning |
 |--------|---------------|-------------|
 | `lang` | `sv` | BCP-47-språkkod. Styr avstavning och lokaliserade rubriker i XeLaTeX samt `dc:language`/`xml:lang` i EPUB. |
-| `documentclass` | `article` | LaTeX-dokumentklass för PDF (`article`, `report`, `book`, `scrartcl` m.fl.). |
+| `documentclass` | `report` | LaTeX-dokumentklass för PDF (`report`, `article`, `book`, `scrartcl` m.fl.). |
 | `papersize` | `a4` | Pappersformat i PDF (t.ex. `a4`, `letter`, `a5`). |
 | `fontsize` | `10pt` | Basstorlek för brödtext i PDF (`10pt`, `11pt`, `12pt`). |
 | `linestretch` | `1.05` | Radavståndsfaktor i PDF (via LaTeX-paketet `setspace`). |
@@ -260,6 +260,8 @@ Styr EPUB 3-genereringen:
 to: epub3
 standalone: true
 toc: true
+number-sections: true
+epub-title-page: true
 epub-chapter-level: 2
 css:
   - config/epub.css
@@ -270,6 +272,8 @@ css:
 | `to` | `epub3` | Utdataformatet EPUB 3. |
 | `standalone` | `true` | Skapar ett komplett EPUB-paket med metadata och navigering. |
 | `toc` | `true` | Skapar innehållsförteckning i EPUB-läsaren. |
+| `number-sections` | `true` | Numrerar kapitel och rubriker automatiskt (`1`, `1.1`, `1.2` osv.) i både text och innehållsförteckning. |
+| `epub-title-page` | `true` | Genererar en dedikerad rubrik- och titelsida (`title_page.xhtml`) utifrån dokumentets YAML-metadata (`title`, `subtitle`, `author`, `publisher`, `date`, `rights`, `abstract`). |
 | `epub-chapter-level` | `2` | Rubriknivå där nya XHTML-filer (kapitelbrytningar) skapas (`1` = bara `#`, `2` = `#` och `##`). |
 | `css` | `["config/epub.css"]` | CSS-stilmallar som bäddas in i EPUB-filen. |
 
@@ -283,6 +287,16 @@ Stilmall som styr utseendet i EPUB-läsare:
 - **`code`, `pre`**: Monospace (`"Fira Code"`, `"DejaVu Sans Mono"`), lätt
   ram och bakgrundsfärg för kodblock.
 - **`table`, `th`, `td`, `blockquote`**: Diskreta ramar och avstånd.
+- **Rubrik- och titelsida (`section.titlepage`):** Centrerad bok-/rapportstil
+  motsvarande LaTeX-titelsidan, med typografi och avstånd för `h1.title`,
+  `p.subtitle`, `p.author`, `p.publisher`, `p.date`, `div.rights` samt en
+  avgränsad `div.abstract`-ruta med centrerad `div.abstract-title`.
+- **Innehållsförteckning (`nav#toc ol`, `ol.toc`):** Sätter
+  `list-style-type: none` samt tydligt indrag och avstånd för
+  `span.header-section-number` / `span.toc-section-number`. Detta är viktigt
+  eftersom en egen CSS-fil ersätter Pandocs standard-CSS – utan
+  `list-style-type: none` visar många EPUB-läsare egna HTML-listnummer (ofta
+  `1.` på flera rader) utöver Pandocs kapitelnumrering.
 - **Matematikklasser:**
   - `img.math-inline` – inline-formler på samma rad som löpande text.
   - `p.math-display-wrapper`, `div.math-display-wrapper` – centrerad behållare
@@ -416,6 +430,173 @@ sättas globalt i `config/metadata.yaml` (standard: `sv`), per fil i
 
 ---
 
+## Sammanställning av alla YAML-inställningar
+
+Nedan följer en komplett referens över de YAML-inställningar som stöds i `sidoc`
+(via Pandoc 3, XeLaTeX och EPUB 3), uppdelad efter **var** inställningarna kan
+placeras.
+
+### Var kan olika YAML-inställningar skrivas?
+
+| Plats | Typ i Pandoc | Påverkar | Prioritet |
+|-------|--------------|----------|-----------|
+| `config/pdf.yaml` | `--defaults` | PDF (globalt) | 1 (lägst) |
+| `config/epub.yaml` | `--defaults` | EPUB (globalt) | 1 (lägst) |
+| `config/metadata.yaml` | `--metadata-file` | PDF & EPUB (globalt) | 1 (lägst) |
+| `<fil>.pdf.yaml` (bredvid `.md`) | `--defaults` | PDF (per dokument) | 2 |
+| `<fil>.epub.yaml` (bredvid `.md`) | `--defaults` | EPUB (per dokument) | 2 |
+| `<fil>.yaml` (bredvid `.md`) | `--metadata-file` | PDF & EPUB (per dokument) | 2 |
+| YAML-frontmatter inline i `<fil>.md` | Metadata i dokumentet | PDF & EPUB (per dokument) | 3 (högst) |
+
+> **Format-specifik metadata via defaults-filer:** Alla inställningar i tabellerna
+> under *Metadata- och mallinställningar* nedan skrivs direkt på toppnivå i
+> frontmatter, `<fil>.yaml` och `config/metadata.yaml`. Om du vill sätta någon av
+> dem **enbart** för PDF eller **enbart** för EPUB kan du i stället lägga den
+> under nyckeln `metadata:` eller `variables:` i `config/pdf.yaml`,
+> `config/epub.yaml`, `<fil>.pdf.yaml` eller `<fil>.epub.yaml`.
+
+### Metadata- och mallinställningar (inline i `.md`, `<fil>.yaml`, `config/metadata.yaml`)
+
+#### Dokumentmetadata (PDF & EPUB)
+
+| Nyckel | Format | Exempel / Standard | Beskrivning |
+|--------|--------|--------------------|-------------|
+| `title` | Båda | `"Projektrapport"` | Dokumentets huvudtitel. |
+| `subtitle` | Båda | `"Årsanalys"` | Undertitel på titelsidan och i metadata. |
+| `author` | Båda | `["Anna Andersson"]` | Författare (enskild sträng eller lista). |
+| `date` | Båda | `"2026-12-30"` | Publicerings- eller dokumentdatum. |
+| `lang` | Båda | `sv` *(standard)* | BCP-47-språkkod för avstavning och lokaliserade rubriker. |
+| `dir` | Båda | `ltr` / `rtl` | Textriktning i dokumentet. |
+| `abstract` | Båda | `\|` *(flerradsblock)* | Sammanfattning som visas i början av dokumentet. |
+| `abstract-title` | Båda | `"Sammanfattning"` | Egen rubrik för sammanfattningen. |
+| `keywords` | Båda | `[sidoc, rapport]` | Lista av nyckelord för PDF- och EPUB-metadata. |
+| `subject` | Båda | `"Teknisk dokumentation"` | Ämnesfält i PDF- och EPUB-metadata. |
+| `description` | EPUB | `"Kort beskrivning"` | Beskrivning i EPUB-metadata (`dc:description`). |
+| `rights` | EPUB | `"© 2026 Författaren"` | Upphovsrätts- eller licensuppgift (`dc:rights`). |
+| `publisher` | EPUB | `"Eget förlag"` | Utgivare (`dc:publisher`). |
+| `identifier` | EPUB | `"urn:isbn:..."` | Unik publikationsidentifierare (t.ex. ISBN/URN/UUID). |
+| `creator` | EPUB | `[{role: editor, text: "..."}]` | Detaljerad skaparlista med EPUB-roller (`author`, `editor`, `translator`). |
+| `thanks` | PDF | `"Tack till..."` | Fotnot kopplad till dokumenttiteln. |
+| `toc-title` | Båda | `"Innehåll"` | Egen rubrik för innehållsförteckningen. |
+| `header-includes` | Båda | `["\\usepackage{...}"]` | Rå LaTeX-kod (PDF) eller HTML (EPUB) som infogas i huvudet. |
+| `include-before` | Båda | `["..."]` | Rå kod/text som infogas direkt före brödtexten. |
+| `include-after` | Båda | `["..."]` | Rå kod/text som infogas direkt efter brödtexten. |
+
+#### PDF-layout, dokumentklass och sidformat (XeLaTeX)
+
+| Nyckel | Format | Exempel / Standard | Beskrivning |
+|--------|--------|--------------------|-------------|
+| `documentclass` | PDF | `report` *(standard)* | LaTeX-dokumentklass (`article`, `report`, `book`, `scrartcl`, `scrbook`, `memoir`). |
+| `classoption` | PDF | `[twocolumn]` / `[onecolumn]` | Alternativ till `\documentclass[...]` (t.ex. `onecolumn`, `twocolumn`, `twoside`, `oneside`, `openany`, `draft`). |
+| `papersize` | PDF | `a4` *(standard)* | Pappersstorlek (`a4`, `a5`, `letter`, `b5` m.fl.). |
+| `fontsize` | PDF | `10pt` *(standard)* | Basstorlek för brödtext (`10pt`, `11pt`, `12pt`). |
+| `linestretch` | PDF | `1.05` *(standard)* | Radavståndsfaktor via LaTeX-paketet `setspace`. |
+| `geometry` | PDF | `["margin=2.5cm"]` *(standard)* | Marginaler och sidmått till `geometry` (`top`, `bottom`, `left`, `right`, `inner`, `outer`, `landscape`). |
+| `indent` | PDF | `true` / `false` | Aktiverar styckeindrag (obs: `config/header.tex` sätter `\parindent=0pt` som standard). |
+| `pagestyle` | PDF | `plain` / `headings` / `empty` | LaTeX-sidstil (obs: `config/header.tex` sätter `fancy` som standard). |
+| `lof` | PDF | `true` / `false` | Inkluderar figurförteckning (*List of Figures*). |
+| `lot` | PDF | `true` / `false` | Inkluderar tabellförteckning (*List of Tables*). |
+| `secnumdepth` | PDF | `3` | Djup för sektionsnumrering i PDF (`0` = kapitel, `2` = underrubriker osv.). |
+| `subparagraph` | PDF | `true` / `false` | Bevarar `\paragraph`/`\subparagraph` (används ihop med `titlesec`). |
+
+#### PDF-typsnitt (XeLaTeX / `fontspec` & `unicode-math`)
+
+| Nyckel | Format | Exempel / Standard | Beskrivning |
+|--------|--------|--------------------|-------------|
+| `mainfont` | PDF | `"TeX Gyre Pagella"` *(standard)* | Brödtexttypsnitt (serif). |
+| `sansfont` | PDF | `"Inter"` *(standard)* | Sans-serif-typsnitt. |
+| `monofont` | PDF | `"Fira Code"` *(standard)* | Monospace-typsnitt för kodblock och inline-kod. |
+| `mathfont` | PDF | `"TeX Gyre Pagella Math"` *(standard)* | OpenType-matematiktypsnitt (`unicode-math`). |
+| `CJKmainfont` | PDF | `"Noto Serif CJK SC"` | Typsnitt för kinesisk, japansk eller koreansk text (`xeCJK`). |
+| `mainfontoptions` | PDF | `["Numbers=OldStyle"]` | Lista av `fontspec`-alternativ för `mainfont`. |
+| `sansfontoptions` | PDF | `["Scale=MatchLowercase"]` | Lista av `fontspec`-alternativ för `sansfont`. |
+| `monofontoptions` | PDF | `["Scale=0.9"]` | Lista av `fontspec`-alternativ för `monofont`. |
+| `mathfontoptions` | PDF | `["Scale=MatchLowercase"]` | Lista av `fontspec`-alternativ för `mathfont`. |
+| `microtypeoptions` | PDF | `["protrusion=true"]` | Alternativ som skickas till LaTeX-paketet `microtype`. |
+
+#### PDF-länkar, färger och bibliografi
+
+| Nyckel | Format | Exempel / Standard | Beskrivning |
+|--------|--------|--------------------|-------------|
+| `colorlinks` | PDF | `true` *(standard)* | Färgad länktext i stället för färgade ramar kring länkar. |
+| `linkcolor` | PDF | `"NavyBlue"` *(standard)* | Färg på interna korsreferenser och länkar. |
+| `urlcolor` | PDF | `"NavyBlue"` *(standard)* | Färg på externa webbadresser. |
+| `toccolor` | PDF | `"NavyBlue"` *(standard)* | Färg på länkar i innehållsförteckningen. |
+| `filecolor` | PDF | `"NavyBlue"` | Färg på länkar till lokala filer. |
+| `citecolor` | PDF | `"NavyBlue"` | Färg på litteraturhänvisningar. |
+| `links-as-notes` | PDF | `true` / `false` | Skriver ut externa URL:er som fotnoter (praktiskt för tryck). |
+| `bibliography` | Båda | `"refs.bib"` | Sökväg eller lista av sökvägar till `.bib`/CSL-JSON-referenser. |
+| `csl` | Båda | `"apa.csl"` | Sökväg till CSL-stilfil för referensformatering. |
+| `link-citations` | Båda | `true` / `false` | Gör litteraturhänvisningar klickbara mot källförteckningen. |
+| `nocite` | Båda | `'@*'` | Inkluderar referenser i källförteckningen utan citering i löptext. |
+| `biblio-title` | PDF | `"Referenser"` | Rubrik för litteraturförteckningen i PDF. |
+
+#### EPUB-specifik metadata
+
+| Nyckel | Format | Exempel / Standard | Beskrivning |
+|--------|--------|--------------------|-------------|
+| `cover-image` | EPUB | `"original/omslag.png"` | Omslagsbild (PNG/JPEG) för EPUB-boken. |
+| `cover-image-alt` | EPUB | `"Bokomslag"` | Alternativtext (`alt`) för omslagsbilden. |
+| `belongs-to-collection` | EPUB | `"Tekniska handböcker"` | Bokserie eller samling som dokumentet tillhör (EPUB 3). |
+| `group-position` | EPUB | `1` | Position/nummer i bokserien (EPUB 3). |
+| `ibooks` | EPUB | `{specified-fonts: true}` | Apple Books-specifika metadatafält i OPF. |
+
+### Pandoc-defaults-inställningar (`config/pdf.yaml`, `config/epub.yaml`, `<fil>.pdf.yaml`, `<fil>.epub.yaml`)
+
+Dessa inställningar motsvarar Pandocs kommandoradsflaggor och placeras i
+defaults-filerna i `config/` (globalt) eller som `<fil>.pdf.yaml` /
+`<fil>.epub.yaml` bredvid Markdown-filen (per dokument).
+
+#### Gemensamma Pandoc-defaults (PDF & EPUB)
+
+| Nyckel | Format | Exempel / Standard | Beskrivning |
+|--------|--------|--------------------|-------------|
+| `standalone` | Båda | `true` *(standard)* | Genererar komplett dokument med preamble/metadata och titelsida. |
+| `toc` | Båda | `true` *(standard)* | Infogar automatiskt innehållsförteckning. |
+| `toc-depth` | Båda | `3` | Antal rubriknivåer som tas med i innehållsförteckningen (`1`–`6`). |
+| `number-sections` | Båda | `true` *(standard)* | Numrerar rubriker automatiskt (`1`, `1.1`, `1.2` osv.). |
+| `number-offset` | Båda | `[0]` eller `[1, 0]` | Startvärde för sektionsnumrering. |
+| `top-level-division` | Båda | `chapter` / `section` / `part` | Hur `#`-rubriker mappas i dokumentstrukturen. |
+| `shift-heading-level-by` | Båda | `-1` eller `1` | Förskjuter alla rubriknivåer uppåt eller nedåt. |
+| `highlight-style` | Båda | `pygments` / `kate` / `null` | Färgtema för syntaxmarkering av kodblock (`null` stänger av). |
+| `citeproc` | Båda | `true` / `false` | Aktiverar Pandocs inbyggda referenshanterare (CSL). |
+| `bibliography` | Båda | `["refs.bib"]` | Lista av bibliografifiler som laddas av Pandoc. |
+| `csl` | Båda | `"apa.csl"` | CSL-stilfil för `citeproc`. |
+| `filters` | Båda | `["filter.lua"]` | Extra Pandoc- eller Lua-filter utöver sidocs matematikfilter. |
+| `template` | Båda | `"config/egen.tex"` | Sökväg till en egen Pandoc-mall. |
+| `include-in-header` | Båda | `["config/header.tex"]` *(PDF)* | Lista av filer som infogas i dokumenthuvudet/preamblen. |
+| `include-before-body` | Båda | `["forord.tex"]` | Lista av filer som infogas direkt före brödtexten. |
+| `include-after-body` | Båda | `["kolofon.tex"]` | Lista av filer som infogas direkt efter brödtexten. |
+| `variables` | Båda | `{fontsize: 11pt}` | Mallvariabler som gäller enbart för detta utdataformat. |
+| `metadata` | Båda | `{toc-title: "Innehåll"}` | Metadatafält som gäller enbart för detta utdataformat. |
+| `resource-path` | Båda | `[".", "bilder"]` | Extra sökvägar där Pandoc letar efter bilder och resurser. |
+| `strip-comments` | Båda | `true` / `false` | Tar bort HTML-kommentarer ur Markdown-källan. |
+| `dpi` | Båda | `96` | DPI för bildskalning när explicita bildmått saknas. |
+
+#### PDF-specifika defaults (`config/pdf.yaml` och `<fil>.pdf.yaml`)
+
+| Nyckel | Standard i sidoc | Beskrivning |
+|--------|------------------|-------------|
+| `pdf-engine` | `xelatex` | LaTeX-/PDF-motor (`xelatex`, `lualatex`, `pdflatex`, `tectonic`, m.fl.). |
+| `pdf-engine-opts` | *(ej satt)* | Lista av extra flaggor till PDF-motorn (t.ex. `["-shell-escape"]`). |
+| `listings` | `false` | Använder LaTeX-paketet `listings` i stället för Pandocs `Highlighting` för kodblock. |
+| `cite-method` | `citeproc` | Referensmotor för LaTeX (`citeproc`, `natbib` eller `biblatex`). |
+
+#### EPUB-specifika defaults (`config/epub.yaml` och `<fil>.epub.yaml`)
+
+| Nyckel | Standard i sidoc | Beskrivning |
+|--------|------------------|-------------|
+| `to` | `epub3` | Utdataformat (`epub3` eller `epub2`). |
+| `epub-chapter-level` | `2` | Rubriknivå (`1`–`6`) där Pandoc delar upp EPUB i separata XHTML-kapitel. |
+| `css` | `["config/epub.css"]` | Lista av CSS-stilmallar som bäddas in i EPUB-filen. |
+| `epub-cover-image` | *(ej satt)* | Sökväg till omslagsbild för EPUB-boken. |
+| `epub-embed-font` | *(ej satt)* | Lista av typsnittsfiler (`.ttf`, `.otf`, `.woff`) som bäddas in i EPUB-arkivet. |
+| `epub-metadata` | *(ej satt)* | Sökväg till en extern Dublin Core XML-fil för EPUB-metadata. |
+| `epub-subdirectory` | `EPUB` | Namn på innehållskatalogen inne i EPUB-arkivet. |
+| `epub-title-page` | `true` | Styr om en automatisk titelsida genereras i EPUB (`true`/`false`). |
+
+---
+
 ## Praktiska konfigurationsrecept
 
 ### Recept 1: Engelskt dokument i ett svenskspråkigt projekt
@@ -453,11 +634,177 @@ toc: false
 number-sections: false
 ```
 
-### Recept 4: Justera matematikstorleken i EPUB
+### Recept 4: En- eller tvåkolumnslayout i PDF
+
+För att sätta ett dokument i **två kolumner** i PDF (XeLaTeX) anger du
+`classoption` med `twocolumn` – antingen inline i `.md`-filens frontmatter, i
+sidecar-filen `<fil>.yaml` eller globalt i `config/metadata.yaml`:
+
+```yaml
+classoption:
+  - twocolumn
+```
+
+Om du har satt `twocolumn` globalt i `config/metadata.yaml` men vill ha
+**en kolumn** i ett enskilt dokument skriver du över den i det dokumentets
+frontmatter eller `<fil>.yaml`:
+
+```yaml
+classoption:
+  - onecolumn
+```
+
+> **Tips:** Du kan kombinera flera klassalternativ i samma lista, till exempel
+> `classoption: [twocolumn, twoside]` (eller `landscape` i `geometry` för
+> liggande A4 med två kolumner). Inställningen påverkar enbart PDF; EPUB
+> anpassar sig automatiskt efter skärmens och e-boksläsarens kolumnval.
+
+### Recept 5: Justera matematikstorleken i EPUB
 
 Öppna `config/math.env` och ändra `MATH_CSS_SCALE` (till exempel från `0.45`
 till `0.40` för något mindre formler, eller `0.50` för större). Om `sidocd`
 körs triggas en ny rendering automatiskt.
+
+---
+
+# Flerkapitelsböcker och större arbeten (`book.yaml`)
+
+När du skriver ett större dokument – till exempel en bok, teknisk handbok eller
+rapport med många kapitel – är det ofta bekvämt att dela upp texten i flera
+Markdown-filer (en fil per kapitel eller i underkataloger).
+
+I `sidoc` gör du detta genom att placera filerna i en egen underkatalog under
+`original/` och lägga till en manifestfil med namnet **`book.yaml`**.
+
+## Så fungerar bokläget
+
+- **Utan `book.yaml`:** Varje `.md`-fil i en mapp renderas 1-till-1 till en
+  egen `.epub` och `.pdf`.
+- **Med `book.yaml`:** Hela katalogen (inklusive eventuella underkataloger)
+  behandlas som **ett enda sammanslaget verk**. De enskilda kapitelfilerna
+  renderas inte var för sig, utan sammanfogas i angiven ordning till en gemensam
+  EPUB och PDF (t.ex. `original/min-bok/book.yaml` $\rightarrow$
+  `rendered/min-bok.epub` och `rendered/min-bok.pdf`).
+- **Korsreferenser mellan kapitel:** Rubrik-ID:n (`{#min-sektion}`) och
+  innehållsförteckning delas över hela boken, så du kan länka fritt mellan
+  kapitel (`[se kapitel 2](#struktur)`). Använd gärna kapitelunika fotnotsnamn
+  (t.ex. `[^kap1-1]`) eller inline-fotnoter (`^[Text]`).
+
+## Katalogstruktur och medföljande exempelbok
+
+Projektet innehåller en färdig exempelbok i `original/example-book/` som du kan
+utgå ifrån:
+
+```text
+original/
+  example-book/
+    book.yaml                # Manifest och gemensam metadata för boken
+    book.epub.yaml           # Valfri EPUB-defaults (t.ex. epub-chapter-level: 1)
+    book.pdf.yaml            # Valfri PDF-defaults (t.ex. top-level-division)
+    01-inledning.md          # Kapitel 1
+    02-kapitelstruktur.md    # Kapitel 2
+    chapters/
+      03-bilaga.md           # Kapitel 3 i en underkatalog
+```
+
+## Steg-för-steg: skapa en ny bok
+
+1. Skapa en underkatalog i `original/`, t.ex. `original/min-bok/`.
+2. Skapa dina kapitelfiler (`01-inledning.md`, `02-metod.md` osv., gärna i
+   undermappar som `chapters/` om boken är stor). Låt varje kapitel börja med
+   en `#`-rubrik.
+3. Skapa `original/min-bok/book.yaml` med bokens metadata och (valfritt)
+   kapitelordning.
+4. *(Valfritt)* Lägg till `book.epub.yaml` (t.ex. `epub-chapter-level: 1` så
+   att varje `#`-kapitel blir en egen XHTML-fil i EPUB) och/eller
+   `book.pdf.yaml`.
+5. Rendera manuellt eller låt `bin/sidocd` sköta bygget automatiskt:
+
+```bash
+# Alla tre sätten renderar hela boken till rendered/example-book.{epub,pdf}:
+./bin/sidoc-render original/example-book/book.yaml
+./bin/sidoc-render original/example-book
+./bin/sidoc-render original/example-book/01-inledning.md
+```
+
+## Förteckning över YAML-inställningar i `book.yaml`
+
+`book.yaml` fungerar både som **bokmanifest** (läses av `sidoc-render` och
+`sidocd`) och som **gemensam metadatafil** (`--metadata-file` till Pandoc).
+Alla metadata- och mallinställningar från avsnittet *Sammanställning av alla
+YAML-inställningar* fungerar alltså direkt i `book.yaml`.
+
+### Bokspecifika nycklar (`sidoc`)
+
+| Nyckel | Obligatorisk | Standardvärde | Beskrivning |
+|--------|--------------|---------------|-------------|
+| `chapters` | Nej | Alla `*.md` rekursivt i alfabetisk ordning | YAML-lista med relativa sökvägar (från bokmappen) till kapitelfilerna i önskad ordning, t.ex. `01-inledning.md` eller `chapters/03-bilaga.md`. |
+| `output` | Nej | Bokmappens namn | Anpassat utdatanamn utan filändelse. Exempel: `output: handbok-v2` i `original/min-bok/book.yaml` skapar `rendered/handbok-v2.epub` och `rendered/handbok-v2.pdf`. |
+
+### Vanliga metadata- och layoutnycklar i `book.yaml`
+
+| Nyckel | Format | Exempel | Beskrivning |
+|--------|--------|---------|-------------|
+| `title` | Båda | `"Min bok"` | Bokens huvudtitel (visas på titelsidan i både PDF och EPUB). |
+| `subtitle` | Båda | `"Del I–III"` | Undertitel på titelsidan. |
+| `author` | Båda | `["Förnamn Efternamn"]` | Författare (sträng eller lista). |
+| `date` | Båda | `"2026-12-30"` | Utgivnings- eller dokumentdatum. |
+| `lang` | Båda | `sv` / `en` | Språkkod (BCP-47) för avstavning, rubriker och metadata. |
+| `rights` | EPUB | `"© 2026 Författaren"` | Upphovsrätt / licens. |
+| `publisher` | EPUB | `"Eget förlag"` | Utgivare. |
+| `identifier` | EPUB | `"urn:isbn:..."` | ISBN/URN/UUID för boken. |
+| `keywords` | Båda | `[handbok, sidoc]` | Nyckelord i metadata. |
+| `abstract` | Båda | `\|` *(flerradsblock)* | Sammanfattning / baksidestext på titelsidan. |
+| `cover-image` | EPUB | `"omslag.png"` | Omslagsbild för EPUB (relativt bokmappen). |
+| `documentclass` | PDF | `report` / `book` | LaTeX-dokumentklass. |
+| `classoption` | PDF | `[twoside, openany]` | Klassalternativ för PDF (t.ex. `twocolumn`, `twoside`). |
+| `papersize` | PDF | `a4` / `a5` | Pappersformat i PDF. |
+| `fontsize` | PDF | `10pt` / `11pt` | Basstorlek i PDF. |
+| `geometry` | PDF | `["margin=2.5cm"]` | Marginaler i PDF. |
+
+### Valfria sidecar-filer i bokmappen
+
+| Fil | Laddas som | Typisk användning |
+|-----|------------|-------------------|
+| `book.pdf.yaml` | `--defaults` (enbart PDF) | `top-level-division: chapter`, `toc-depth: 2`, egen `include-in-header`. |
+| `book.epub.yaml` | `--defaults` (enbart EPUB) | `epub-chapter-level: 1`, `epub-cover-image`, egen `css`. |
+
+### Färdig mall för `book.yaml`
+
+```yaml
+title: "Sidoc Exempelbok"
+subtitle: "En flerkapitelsbok byggd med book.yaml"
+author:
+  - "Förnamn Efternamn"
+date: "2026-12-30"
+lang: sv
+rights: "© 2026 Förnamn Efternamn"
+abstract: |
+  Kort sammanfattning som visas på titelsidan i både PDF och EPUB.
+
+documentclass: report
+papersize: a4
+fontsize: 10pt
+
+chapters:
+  - 01-inledning.md
+  - 02-kapitelstruktur.md
+  - chapters/03-bilaga.md
+```
+
+## Realtidsövervakning av bokmappar och underkataloger
+
+Bakgrundsdemonen `bin/sidocd` övervakar `original/` och **alla underkataloger
+rekursivt** via Linux `inotify` (och lägger automatiskt till nya bevakningar om
+du skapar nya undermappar medan demonen körs):
+
+- Sparar du en kapitelfil (även djupt nere i en underkatalog som
+  `original/example-book/chapters/03-bilaga.md`), eller redigerar `book.yaml`,
+  `book.pdf.yaml`, `book.epub.yaml`, en lokal CSS/TeX-fil eller en bild inuti
+  bokmappen, letar demonen automatiskt upp närmaste `book.yaml` uppåt i
+  katalogträdet och köar **ett** samlat render-jobb för hela boken.
+- Vid uppstart (`scan_md_recursive`) jämför demonen senaste ändringstid bland
+  alla filer i bokmappen mot `rendered/<bok>.epub` och `rendered/<bok>.pdf`.
 
 ---
 
@@ -503,6 +850,221 @@ automatiska övervakningen.
 - **Signaler och ren nedstängning:** Vid `SIGINT` (Ctrl+C i förgrunden) eller
   `SIGTERM` (`kill <pid>`) slutar demonen ta emot nya jobb, väntar in pågående
   barnprocesser, stänger resurser och tar bort PID-filen.
+
+---
+
+# Markdown-syntax och inline-LaTeX
+
+`sidoc` använder Pandoc 3 med tilläggen
+`markdown+raw_html+tex_math_dollars+yaml_metadata_block`. Det innebär att du har
+tillgång till full Pandoc-Markdown för struktur och formatering (som fungerar i
+**både PDF och EPUB**), kombinerat med inline-symboler via `$...$` samt
+PDF-specifika LaTeX-kommandon när du behöver finstyra sidbrytningar eller
+bilagor.
+
+## Markdown-taggar (PDF & EPUB)
+
+### Rubriker, ID:n och onumrerade avsnitt
+
+Använd `#` till `######` för rubriknivå 1–6. Med Pandoc-attribut inom `{...}`
+kan du sätta egna ankare för korsreferenser eller undanta en enskild rubrik
+från numrering:
+
+```markdown
+# Huvudrubrik
+## Underrubrik {#eget-id}
+# Bilaga {.unnumbered}
+
+Se även [underrubriken](#eget-id).
+```
+
+### Textformatering (betoning, fetstil, kursiv m.m.)
+
+| Markdown | Betydelse | Resultat |
+|----------|-----------|----------|
+| `*förstärkt*` eller `_förstärkt_` | Betoning (*emphasis* / kursiv) | *förstärkt* |
+| `**extra förstärkt**` eller `__extra förstärkt__` | Stark betoning (*strong* / fetstil) | **extra förstärkt** |
+| `***fet och kursiv***` | Kombinerad fetstil och kursiv | ***fet och kursiv*** |
+| `~~genomstruken~~` | Genomstruken text (*strikeout*) | ~~genomstruken~~ |
+| `` `inline-kod` `` | Monospace / kod i löptext | `inline-kod` |
+| `H~2~O` | Nedsänkt (*subscript*) | H~2~O |
+| `2^10^` | Upphöjt (*superscript*) | 2^10^ |
+
+### Listor, indentering, citat och linjer
+
+Indentering (normalt **2 eller 4 mellanslag**) styr hur undernivåer och
+fortsättningsstycken kopplas till sin föräldrapunkt i Pandoc Markdown:
+
+```markdown
+- Första punkten
+  - Underpunkt (indragen 2–4 mellanslag)
+  - Ännu en underpunkt
+- Andra punkten
+
+    Ett extra stycke som hör till andra punkten (indraget 4 mellanslag).
+
+1. Numrerad punkt 1
+   1. Nästlad numrerad punkt
+   2. Ytterligare en punkt
+2. Numrerad punkt 2
+
+- [x] Avklarad uppgift
+- [ ] Kvarvarande uppgift
+```
+
+- **Citatblock:** inleds med `> ` i början av raden (kan nästlas med `>> `).
+- **Horisontell skiljelinje:** `---` på en egen rad med tom rad före och efter.
+
+### Hur kolon (`:`) används i Pandoc Markdown
+
+Tecknet `:` har flera viktiga roller i Pandoc Markdown:
+
+1. **Definitionslistor:** En term på en rad följd av `: ` (kolon + mellanslag)
+   på nästa rad. Fortsättningsstycken dras in med 4 mellanslag:
+
+   ```markdown
+   Sidoc
+   : Ett lokalt publiceringssystem från Markdown till EPUB och PDF.
+
+       Kan ha flera stycken om de dras in med 4 mellanslag.
+
+   Sidecar-fil
+   : En valfri `.yaml`-fil placerad bredvid `.md`-filen.
+   ```
+
+2. **Kolumnjustering i tabeller:** Placeringen av `:` i skiljeraden styr
+   justeringen (`:---` vänster, `:---:` centrerad, `---:` höger).
+3. **Tabellrubrik (caption):** En rad som börjar med `: ` direkt under (eller
+   över) en tabell blir tabellens rubrik.
+4. **Fenced Divs (`:::`):** Tre eller fler kolon skapar namngivna block för
+   egen CSS eller filter (t.ex. `::: {.obs}` ... `:::`).
+
+### Länkar, bilder och fotnoter
+
+```markdown
+# Länk och bild med breddattribut
+[Pandocs manual](https://pandoc.org/MANUAL.html)
+![Systemöversikt](bilder/arkitektur.png){width=75%}
+
+# Inline-fotnot och namngiven fotnot
+Här finns en kort fotnot^[Direkt inline-fotnot.].
+Här finns en längre fotnot[^detalj].
+
+[^detalj]: Förklaringen kan ligga längre ner i dokumentet och
+    sträcka sig över flera rader.
+```
+
+### Kodblock med syntaxmarkering
+
+Omslut kodblock med tre backticks och ange språk för syntaxmarkering. Med
+`.numberLines` får du radnummer:
+
+````markdown
+```python {.numberLines startFrom="1"}
+def hej(namn: str) -> str:
+    return f"Hej {namn}!"
+```
+````
+
+### Tabeller med vänster-, center- och högerjustering
+
+Pipe-tabeller styr kolumnjusteringen med kolon (`:`) i skiljeraden och kan
+följas av en tabellrubrik med `:`:
+
+```markdown
+| Vänsterjusterad | Centrerad | Högerjusterad |
+|:----------------|:---------:|--------------:|
+| Text A          |   Mitten  |          12,5 |
+| Text B          |   Kort    |       1 024,0 |
+
+: Exempeltabell med vänster-, center- och högerjustering.
+```
+
+Så här renderas tabellen ovan i både PDF och EPUB:
+
+| Vänsterjusterad | Centrerad | Högerjusterad |
+|:----------------|:---------:|--------------:|
+| Text A          |   Mitten  |          12,5 |
+| Text B          |   Kort    |       1 024,0 |
+
+: Exempeltabell med vänster-, center- och högerjustering.
+
+### Fenced Divs, Spans och rå HTML
+
+- **Fenced Divs och Spans** (`::: {.klass}` och `[text]{.klass}`) låter dig
+  märka block eller text för egen CSS-styling i EPUB (via `config/epub.css`
+  eller sidecar-CSS).
+- **Rå HTML** (t.ex. `<kbd>Ctrl</kbd>+<kbd>C</kbd>` eller `<br>`) fungerar
+  direkt i EPUB eftersom `raw_html` är aktiverat, men ignoreras normalt i PDF.
+
+---
+
+## Inline-LaTeX och dokumentkommandon (främst PDF)
+
+Du kan skriva råa LaTeX-kommandon direkt i Markdown-texten. I **PDF** skickas
+de rakt vidare till XeLaTeX; i **EPUB** ignoreras de automatiskt av Pandoc utan
+att orsaka fel.
+
+### Vanliga LaTeX-kommandon i textflödet
+
+| Kommando | Effekt i PDF (XeLaTeX) | Effekt i EPUB |
+|----------|------------------------|---------------|
+| `\newpage` | Tvingar en ny sida direkt. | Ignoreras |
+| `\clearpage` | Ny sida och skriver ut eventuella väntande figurer/tabeller först. | Ignoreras |
+| `\appendix` | Växlar efterföljande `#`-rubriker till bilagenumrering (`A`, `B`, `C`, …). | Ignoreras |
+| `\tableofcontents` | Infogar innehållsförteckning på aktuell plats (om `toc: false`). | Ignoreras |
+| `\listoffigures` | Infogar figurförteckning på aktuell plats. | Ignoreras |
+| `\listoftables` | Infogar tabellförteckning på aktuell plats. | Ignoreras |
+| `\frontmatter` / `\mainmatter` / `\backmatter` | Växlar sidnumrering och struktur (för `documentclass: book`). | Ignoreras |
+| `\vspace{1cm}` / `\hspace{1em}` | Lägger in manuellt vertikalt eller horisontellt mellanrum. | Ignoreras |
+| `\noindent` | Stänger av styckeindrag för aktuellt stycke. | Ignoreras |
+| `\thispagestyle{empty}` | Döljer sidhuvud och sidfot på den aktuella sidan. | Ignoreras |
+
+### Exempel: Bilagor med `\appendix`
+
+```markdown
+\appendix
+
+# Tekniska specifikationer
+
+Detta kapitel blir **Bilaga A** i PDF.
+```
+
+> **Tips om formatspecifika råblock:** Om du vill skicka ett helt block enbart
+> till PDF eller enbart till EPUB använder du Pandocs raw attribute-block:
+> ```` ```{=latex} ... ``` ```` (bara PDF) respektive ```` ```{=html} ... ``` ````
+> (bara EPUB).
+
+---
+
+## Vanliga inline-symboler och pilar via `$...$` (PDF & EPUB)
+
+Alla TeX-uttryck inom `$...$` renderas av XeLaTeX i PDF och som transparenta
+PNG-bilder i EPUB – de fungerar alltså i **båda formaten**.
+
+### Pilar
+
+| Kod | Resultat | Kod | Resultat |
+|-----|----------|-----|----------|
+| `$\leftarrow$` | $\leftarrow$ | `$\Leftarrow$` | $\Leftarrow$ |
+| `$\rightarrow$` | $\rightarrow$ | `$\Rightarrow$` | $\Rightarrow$ |
+| `$\leftrightarrow$` | $\leftrightarrow$ | `$\Leftrightarrow$` | $\Leftrightarrow$ |
+| `$\longleftarrow$` | $\longleftarrow$ | `$\longrightarrow$` | $\longrightarrow$ |
+| `$\hookleftarrow$` | $\hookleftarrow$ | `$\mapsto$` | $\mapsto$ |
+| `$\uparrow$` | $\uparrow$ | `$\downarrow$` | $\downarrow$ |
+
+### Operatorer, relationer och vanliga symboler
+
+| Kod | Resultat | Kod | Resultat |
+|-----|----------|-----|----------|
+| `$\pm$` | $\pm$ | `$\approx$` | $\approx$ |
+| `$\times$` | $\times$ | `$\neq$` | $\neq$ |
+| `$\cdot$` | $\cdot$ | `$\leq$` / `$\geq$` | $\leq$ / $\geq$ |
+| `$\div$` | $\div$ | `$\equiv$` | $\equiv$ |
+| `$\in$` / `$\notin$` | $\in$ / $\notin$ | `$\subset$` | $\subset$ |
+| `$\cup$` / `$\cap$` | $\cup$ / $\cap$ | `$\forall$` / `$\exists$` | $\forall$ / $\exists$ |
+| `$\infty$` | $\infty$ | `$\partial$` / `$\nabla$` | $\partial$ / $\nabla$ |
+| `$90^\circ$` | $90^\circ$ | `$\alpha, \beta, \gamma, \Delta, \lambda, \pi, \Sigma, \Omega$` | $\alpha, \beta, \gamma, \Delta, \lambda, \pi, \Sigma, \Omega$ |
 
 ---
 
@@ -570,5 +1132,9 @@ Testsviten i `tests/run_tests.sh` verifierar fyra delar:
 - **Saknat typsnitt i XeLaTeX:** Kontrollera installerade systemtypsnitt med
   `fc-list` och uppdatera `mainfont`, `sansfont`, `monofont` eller `mathfont` i
   `config/metadata.yaml` (eller per dokument i `<fil>.yaml`/frontmatter).
+- **Felaktiga eller dubbla nummer (t.ex. `1.`) i EPUB:s innehållsförteckning:**
+  Kontrollera att `number-sections: true` är satt i `config/epub.yaml` (eller i
+  `<fil>.epub.yaml`) samt att `config/epub.css` inkluderas (eller att din egen
+  CSS sätter `nav#toc ol, ol.toc { list-style-type: none; }`).
 - **Matematik-PNG ser konstig ut eller gammal cache misstänks:** Kör
   `rm -rf .cache/math` (eller `make clean && make`) och rendera om filen.

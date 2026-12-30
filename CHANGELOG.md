@@ -3,6 +3,29 @@
 Alla väsentliga ändringar i projektet dokumenteras i denna fil.
 Formatet bygger på [Keep a Changelog](https://keepachangelog.com/sv/1.1.0/) och projektet följer [Semantisk versionshantering](https://semver.org/lang/sv/).
 
+## [0.2.0] - 2026-12-30
+
+Stöd för flerkapitelsböcker (`book.yaml`), förbättrad EPUB-typografi (titelsida, kapitelnumrering och TOC) samt kraftigt utökade användarmanualer.
+
+### Tillagt
+
+- **Flerkapitelsböcker med `book.yaml` (`src/render.sh`, `src/sidocd.c`, `src/watcher.c`, `src/watcher.h`):**
+  - En underkatalog i `original/` som innehåller `book.yaml` behandlas som **ett** sammanslaget dokument (i stället för att rendera varje `.md`-fil separat) och byggs till `rendered/<bok>.epub` och `rendered/<bok>.pdf`.
+  - Stöd för explicit kapitelordning via `chapters:` (inklusive kapitel i nästlade undermappar) eller automatisk rekursiv insamling i alfabetisk ordning, samt valfritt utdatanamn via `output:`.
+  - Stöd för bokspecifika sidecar-filer (`book.pdf.yaml`, `book.epub.yaml`) samt fulla korsreferenser mellan kapitel.
+  - Rekursiv realtidsövervakning i `bin/sidocd` för bokmappar och deras underkataloger (inklusive nyskapade undermappar, kapitel-`.md`, `book*.yaml`, `.css`, `.tex` och bilder).
+- **Exempelbok (`original/example-book/`):** Komplett flerkapitelsbok med `book.yaml`, `book.epub.yaml` och kapitel både i bokmappen och i underkatalogen `chapters/`.
+- **LaTeX-inspirerad rubrik- och titelsida för EPUB (`config/epub.yaml`, `config/epub.css`):** Explicit `epub-title-page: true` samt centrerad bok-/rapportstyling för `section.titlepage` (`h1.title`, `p.subtitle`, `p.author`, `p.publisher`, `p.date`, `div.rights` och `div.abstract`).
+- **Utökade manualer (`original/manual-se.md`, `original/manual-en.md`):**
+  - Fullständig referens över alla YAML-inställningar (inline frontmatter, sidecar-filer och globala `config/`-filer), inklusive recept för en- och tvåkolumnslayout (`classoption: [twocolumn]` / `[onecolumn]`).
+  - Nytt kapitel om **Flerkapitelsböcker (`book.yaml`)** med YAML-förteckning och steg-för-steg-guide.
+  - Nytt kapitel om **Markdown-syntax och inline-LaTeX** (textformatering, indentering, hur `:` används, listor, tabelljustering, PDF-kommandon som `\appendix` och `\newpage`, samt inline-symboler och pilar via `$...$`).
+- **Utökad testsvit (`tests/run_tests.sh`):** Tester för direktrendering av `original/example-book/book.yaml` samt end-to-end-test av realtidsövervakning i nästlade bokunderkataloger med `bin/sidocd`.
+
+### Åtgärdat
+
+- **Kapitelnumrering och TOC i EPUB (`config/epub.yaml`, `config/epub.css`):** Lade till `number-sections: true` i `config/epub.yaml` samt `list-style-type: none` för `nav#toc ol, ol.toc` i `config/epub.css`, vilket åtgärdar saknade kapitelnummer och dubbla/felaktiga `1.`-markörer i EPUB-läsares innehållsförteckning.
+
 ## [0.1.0] - 2026-12-30
 
 Första fungerande versionen av `sidoc` – ett lokalt, automatiserat dokumentations- och publiceringssystem från Markdown (`original/`) till EPUB och PDF (`rendered/`) med realtidsövervakning i C11 samt stöd för både TeX-matematik och MathML.

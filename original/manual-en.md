@@ -203,7 +203,7 @@ language:
 | Key | Default Value | Description |
 |-----|---------------|-------------|
 | `lang` | `sv` | BCP-47 language tag. Controls hyphenation and localized headings in XeLaTeX, plus `dc:language`/`xml:lang` in EPUB. |
-| `documentclass` | `article` | LaTeX document class for PDF (`article`, `report`, `book`, `scrartcl`, etc.). |
+| `documentclass` | `report` | LaTeX document class for PDF (`report`, `article`, `book`, `scrartcl`, etc.). |
 | `papersize` | `a4` | PDF page size (e.g. `a4`, `letter`, `a5`). |
 | `fontsize` | `10pt` | Base body font size in PDF (`10pt`, `11pt`, `12pt`). |
 | `linestretch` | `1.05` | Line spacing multiplier in PDF (via LaTeX `setspace`). |
@@ -266,6 +266,8 @@ Controls EPUB 3 generation:
 to: epub3
 standalone: true
 toc: true
+number-sections: true
+epub-title-page: true
 epub-chapter-level: 2
 css:
   - config/epub.css
@@ -276,6 +278,8 @@ css:
 | `to` | `epub3` | Output format (EPUB 3). |
 | `standalone` | `true` | Builds a complete EPUB archive with metadata and navigation. |
 | `toc` | `true` | Generates the EPUB table of contents. |
+| `number-sections` | `true` | Automatically numbers chapters and headings (`1`, `1.1`, `1.2`, etc.) in both body text and TOC. |
+| `epub-title-page` | `true` | Generates a dedicated title page (`title_page.xhtml`) from YAML metadata (`title`, `subtitle`, `author`, `publisher`, `date`, `rights`, `abstract`). |
 | `epub-chapter-level` | `2` | Heading level at which Pandoc splits chapters into separate XHTML files (`1` = `#` only, `2` = `#` and `##`). |
 | `css` | `["config/epub.css"]` | Stylesheets embedded in the EPUB archive. |
 
@@ -290,6 +294,16 @@ Stylesheet controlling how EPUB readers render the document:
 - **`code`, `pre`**: Monospace stack (`"Fira Code"`, `"DejaVu Sans Mono"`) with
   a subtle border and background for code blocks.
 - **`table`, `th`, `td`, `blockquote`**: Clean borders and spacing.
+- **Title page (`section.titlepage`):** Centered book/report layout matching
+  the LaTeX title page, with dedicated typography and spacing for `h1.title`,
+  `p.subtitle`, `p.author`, `p.publisher`, `p.date`, `div.rights`, and a framed
+  `div.abstract` block with a centered `div.abstract-title`.
+- **Table of contents (`nav#toc ol`, `ol.toc`):** Sets `list-style-type: none`
+  along with indentation and spacing for `span.header-section-number` /
+  `span.toc-section-number`. This is important because a custom stylesheet
+  replaces Pandoc's default EPUB CSS – without `list-style-type: none`, many
+  EPUB readers display HTML ordered-list markers (often `1.` on multiple
+  entries) alongside Pandoc's section numbers.
 - **Math classes:**
   - `img.math-inline` – inline formulas aligned with surrounding text.
   - `p.math-display-wrapper`, `div.math-display-wrapper` – centered container
@@ -423,6 +437,173 @@ in `<file>.yaml`, or directly in YAML frontmatter.
 
 ---
 
+## Complete Reference of YAML Settings
+
+Below is a comprehensive summary of the YAML settings supported in `sidoc`
+(via Pandoc 3, XeLaTeX, and EPUB 3), organized by **where** each setting can be
+defined.
+
+### Where Each Type of YAML Setting Can Be Placed
+
+| Location | Pandoc Mechanism | Applies To | Priority |
+|----------|------------------|------------|----------|
+| `config/pdf.yaml` | `--defaults` | PDF (global) | 1 (lowest) |
+| `config/epub.yaml` | `--defaults` | EPUB (global) | 1 (lowest) |
+| `config/metadata.yaml` | `--metadata-file` | PDF & EPUB (global) | 1 (lowest) |
+| `<file>.pdf.yaml` (next to `.md`) | `--defaults` | PDF (per document) | 2 |
+| `<file>.epub.yaml` (next to `.md`) | `--defaults` | EPUB (per document) | 2 |
+| `<file>.yaml` (next to `.md`) | `--metadata-file` | PDF & EPUB (per document) | 2 |
+| Inline YAML frontmatter in `<file>.md` | Document metadata | PDF & EPUB (per document) | 3 (highest) |
+
+> **Format-specific metadata via defaults files:** All settings listed under
+> *Metadata and Template Variables* below are placed at the top level of inline
+> frontmatter, `<file>.yaml`, and `config/metadata.yaml`. If you need to set any
+> of them for **PDF only** or **EPUB only**, nest them under the `metadata:` or
+> `variables:` key inside `config/pdf.yaml`, `config/epub.yaml`,
+> `<file>.pdf.yaml`, or `<file>.epub.yaml`.
+
+### Metadata and Template Variables (Inline in `.md`, `<file>.yaml`, `config/metadata.yaml`)
+
+#### Document Metadata (PDF & EPUB)
+
+| Key | Target | Example / Default | Description |
+|-----|--------|-------------------|-------------|
+| `title` | Both | `"Project Report"` | Main document title. |
+| `subtitle` | Both | `"Annual Analysis"` | Subtitle shown on the title page and in metadata. |
+| `author` | Both | `["Jane Doe"]` | Author(s) (single string or list). |
+| `date` | Both | `"2026-12-30"` | Publication or document date. |
+| `lang` | Both | `sv` *(default)* | BCP-47 language tag for hyphenation and localized labels. |
+| `dir` | Both | `ltr` / `rtl` | Base text direction. |
+| `abstract` | Both | `\|` *(multiline block)* | Summary displayed at the start of the document. |
+| `abstract-title` | Both | `"Summary"` | Custom heading for the abstract block. |
+| `keywords` | Both | `[sidoc, report]` | List of keywords embedded in PDF and EPUB metadata. |
+| `subject` | Both | `"Technical Documentation"` | Subject field in PDF and EPUB metadata. |
+| `description` | EPUB | `"Short description"` | Description in EPUB metadata (`dc:description`). |
+| `rights` | EPUB | `"© 2026 Author"` | Copyright or license statement (`dc:rights`). |
+| `publisher` | EPUB | `"Self-published"` | Publisher name (`dc:publisher`). |
+| `identifier` | EPUB | `"urn:isbn:..."` | Unique publication identifier (e.g. ISBN/URN/UUID). |
+| `creator` | EPUB | `[{role: editor, text: "..."}]` | Structured creator list with EPUB roles (`author`, `editor`, `translator`). |
+| `thanks` | PDF | `"Thanks to..."` | Footnote attached to the document title. |
+| `toc-title` | Both | `"Contents"` | Custom heading for the table of contents. |
+| `header-includes` | Both | `["\\usepackage{...}"]` | Raw LaTeX (PDF) or HTML (EPUB) injected into the document header. |
+| `include-before` | Both | `["..."]` | Raw content inserted immediately before the document body. |
+| `include-after` | Both | `["..."]` | Raw content inserted immediately after the document body. |
+
+#### PDF Layout, Document Class, and Page Geometry (XeLaTeX)
+
+| Key | Target | Example / Default | Description |
+|-----|--------|-------------------|-------------|
+| `documentclass` | PDF | `report` *(default)* | LaTeX document class (`article`, `report`, `book`, `scrartcl`, `scrbook`, `memoir`). |
+| `classoption` | PDF | `[twocolumn]` / `[onecolumn]` | Options passed to `\documentclass[...]` (e.g. `onecolumn`, `twocolumn`, `twoside`, `oneside`, `openany`, `draft`). |
+| `papersize` | PDF | `a4` *(default)* | Page size (`a4`, `a5`, `letter`, `b5`, etc.). |
+| `fontsize` | PDF | `10pt` *(default)* | Base body font size (`10pt`, `11pt`, `12pt`). |
+| `linestretch` | PDF | `1.05` *(default)* | Line spacing multiplier via LaTeX `setspace`. |
+| `geometry` | PDF | `["margin=2.5cm"]` *(default)* | Page margin/layout options for `geometry` (`top`, `bottom`, `left`, `right`, `inner`, `outer`, `landscape`). |
+| `indent` | PDF | `true` / `false` | Enables paragraph indentation (note: `config/header.tex` sets `\parindent=0pt` by default). |
+| `pagestyle` | PDF | `plain` / `headings` / `empty` | LaTeX page style (note: `config/header.tex` enables `fancy` by default). |
+| `lof` | PDF | `true` / `false` | Include a List of Figures. |
+| `lot` | PDF | `true` / `false` | Include a List of Tables. |
+| `secnumdepth` | PDF | `3` | Heading depth numbered in PDF (`0` = chapters, `2` = subsections, etc.). |
+| `subparagraph` | PDF | `true` / `false` | Preserves `\paragraph`/`\subparagraph` definitions (useful with `titlesec`). |
+
+#### PDF Fonts (XeLaTeX / `fontspec` & `unicode-math`)
+
+| Key | Target | Example / Default | Description |
+|-----|--------|-------------------|-------------|
+| `mainfont` | PDF | `"TeX Gyre Pagella"` *(default)* | Primary body serif font. |
+| `sansfont` | PDF | `"Inter"` *(default)* | Sans-serif font. |
+| `monofont` | PDF | `"Fira Code"` *(default)* | Monospace font for code blocks and inline code. |
+| `mathfont` | PDF | `"TeX Gyre Pagella Math"` *(default)* | OpenType math font (`unicode-math`). |
+| `CJKmainfont` | PDF | `"Noto Serif CJK SC"` | Font for Chinese, Japanese, or Korean text (`xeCJK`). |
+| `mainfontoptions` | PDF | `["Numbers=OldStyle"]` | List of `fontspec` options for `mainfont`. |
+| `sansfontoptions` | PDF | `["Scale=MatchLowercase"]` | List of `fontspec` options for `sansfont`. |
+| `monofontoptions` | PDF | `["Scale=0.9"]` | List of `fontspec` options for `monofont`. |
+| `mathfontoptions` | PDF | `["Scale=MatchLowercase"]` | List of `fontspec` options for `mathfont`. |
+| `microtypeoptions` | PDF | `["protrusion=true"]` | Options passed to the LaTeX `microtype` package. |
+
+#### PDF Links, Colors, and Bibliography
+
+| Key | Target | Example / Default | Description |
+|-----|--------|-------------------|-------------|
+| `colorlinks` | PDF | `true` *(default)* | Use colored link text instead of colored boxes. |
+| `linkcolor` | PDF | `"NavyBlue"` *(default)* | Color for internal cross-references and links. |
+| `urlcolor` | PDF | `"NavyBlue"` *(default)* | Color for external URLs. |
+| `toccolor` | PDF | `"NavyBlue"` *(default)* | Color for table-of-contents links. |
+| `filecolor` | PDF | `"NavyBlue"` | Color for links to local files. |
+| `citecolor` | PDF | `"NavyBlue"` | Color for bibliography citations. |
+| `links-as-notes` | PDF | `true` / `false` | Print external URLs as footnotes (useful for print editions). |
+| `bibliography` | Both | `"refs.bib"` | Path or list of paths to `.bib`/CSL-JSON bibliography files. |
+| `csl` | Both | `"apa.csl"` | Path to a CSL citation style file. |
+| `link-citations` | Both | `true` / `false` | Turn citations into clickable links to the bibliography. |
+| `nocite` | Both | `'@*'` | Include references in the bibliography without citing them in the body. |
+| `biblio-title` | PDF | `"References"` | Heading for the bibliography section in PDF. |
+
+#### EPUB-Specific Metadata
+
+| Key | Target | Example / Default | Description |
+|-----|--------|-------------------|-------------|
+| `cover-image` | EPUB | `"original/cover.png"` | Cover image (PNG/JPEG) for the EPUB book. |
+| `cover-image-alt` | EPUB | `"Book cover"` | Alternative text (`alt`) for the cover image. |
+| `belongs-to-collection` | EPUB | `"Technical Handbooks"` | Series or collection the publication belongs to (EPUB 3). |
+| `group-position` | EPUB | `1` | Position/number within the collection (EPUB 3). |
+| `ibooks` | EPUB | `{specified-fonts: true}` | Apple Books-specific OPF metadata fields. |
+
+### Pandoc Defaults Settings (`config/pdf.yaml`, `config/epub.yaml`, `<file>.pdf.yaml`, `<file>.epub.yaml`)
+
+These keys correspond to Pandoc CLI options and must be placed in defaults files
+under `config/` (global) or as `<file>.pdf.yaml` / `<file>.epub.yaml` next to
+the Markdown file (per document).
+
+#### Shared Pandoc Defaults (PDF & EPUB)
+
+| Key | Target | Example / Default | Description |
+|-----|--------|-------------------|-------------|
+| `standalone` | Both | `true` *(default)* | Produce a complete document with header/metadata and title block. |
+| `toc` | Both | `true` *(default)* | Automatically generate a table of contents. |
+| `toc-depth` | Both | `3` | Number of heading levels included in the TOC (`1`–`6`). |
+| `number-sections` | Both | `true` *(default)* | Automatically number headings (`1`, `1.1`, `1.2`, etc.). |
+| `number-offset` | Both | `[0]` or `[1, 0]` | Starting offset for section numbering. |
+| `top-level-division` | Both | `chapter` / `section` / `part` | How `#` headings map to document divisions. |
+| `shift-heading-level-by` | Both | `-1` or `1` | Shift all heading levels up or down by an integer. |
+| `highlight-style` | Both | `pygments` / `kate` / `null` | Syntax highlighting theme for code blocks (`null` disables it). |
+| `citeproc` | Both | `true` / `false` | Enable Pandoc's built-in CSL citation processor. |
+| `bibliography` | Both | `["refs.bib"]` | List of bibliography files loaded by Pandoc. |
+| `csl` | Both | `"apa.csl"` | CSL style file used by `citeproc`. |
+| `filters` | Both | `["filter.lua"]` | Additional Pandoc or Lua filters beyond sidoc's built-in math filters. |
+| `template` | Both | `"config/custom.tex"` | Path to a custom Pandoc template. |
+| `include-in-header` | Both | `["config/header.tex"]` *(PDF)* | List of files injected into the document header/preamble. |
+| `include-before-body` | Both | `["preface.tex"]` | List of files inserted immediately before the body. |
+| `include-after-body` | Both | `["colophon.tex"]` | List of files inserted immediately after the body. |
+| `variables` | Both | `{fontsize: 11pt}` | Template variables scoped strictly to this output format. |
+| `metadata` | Both | `{toc-title: "Contents"}` | Metadata fields scoped strictly to this output format. |
+| `resource-path` | Both | `[".", "images"]` | Extra search directories for images and external resources. |
+| `strip-comments` | Both | `true` / `false` | Strip HTML comments from Markdown input. |
+| `dpi` | Both | `96` | DPI used when computing image sizes without explicit dimensions. |
+
+#### PDF-Specific Defaults (`config/pdf.yaml` and `<file>.pdf.yaml`)
+
+| Key | Default in sidoc | Description |
+|-----|------------------|-------------|
+| `pdf-engine` | `xelatex` | LaTeX/PDF engine (`xelatex`, `lualatex`, `pdflatex`, `tectonic`, etc.). |
+| `pdf-engine-opts` | *(unset)* | List of extra CLI flags passed to the PDF engine (e.g. `["-shell-escape"]`). |
+| `listings` | `false` | Use the LaTeX `listings` package instead of Pandoc's `Highlighting` for code blocks. |
+| `cite-method` | `citeproc` | Citation backend for LaTeX (`citeproc`, `natbib`, or `biblatex`). |
+
+#### EPUB-Specific Defaults (`config/epub.yaml` and `<file>.epub.yaml`)
+
+| Key | Default in sidoc | Description |
+|-----|------------------|-------------|
+| `to` | `epub3` | Output format (`epub3` or `epub2`). |
+| `epub-chapter-level` | `2` | Heading level (`1`–`6`) at which Pandoc splits EPUB chapters into separate XHTML files. |
+| `css` | `["config/epub.css"]` | List of CSS stylesheets embedded in the EPUB archive. |
+| `epub-cover-image` | *(unset)* | Path to the EPUB cover image. |
+| `epub-embed-font` | *(unset)* | List of font files (`.ttf`, `.otf`, `.woff`) to embed inside the EPUB package. |
+| `epub-metadata` | *(unset)* | Path to a raw Dublin Core XML file for advanced EPUB metadata. |
+| `epub-subdirectory` | `EPUB` | Content subdirectory name inside the EPUB archive. |
+| `epub-title-page` | `true` | Controls whether an automatic title page is generated (`true`/`false`). |
+
+---
+
 ## Practical Configuration Recipes
 
 ### Recipe 1: An English Document in a Swedish-Default Project
@@ -460,11 +641,179 @@ toc: false
 number-sections: false
 ```
 
-### Recipe 4: Adjusting EPUB Math Formula Size
+### Recipe 4: One-Column or Two-Column Layout in PDF
+
+To typeset a document in **two columns** in PDF (XeLaTeX), set `classoption`
+with `twocolumn` – either inline in the `.md` frontmatter, in `<file>.yaml`, or
+globally in `config/metadata.yaml`:
+
+```yaml
+classoption:
+  - twocolumn
+```
+
+If you set `twocolumn` globally in `config/metadata.yaml` and want a specific
+document to use **one column**, override it in that document's frontmatter or
+`<file>.yaml`:
+
+```yaml
+classoption:
+  - onecolumn
+```
+
+> **Tip:** You can combine multiple class options in the same list, such as
+> `classoption: [twocolumn, twoside]` (or pair it with `landscape` in `geometry`
+> for landscape two-column pages). This setting applies to PDF only; EPUB
+> remains reflowable according to the reader's column settings.
+
+### Recipe 5: Adjusting EPUB Math Formula Size
 
 Open `config/math.env` and change `MATH_CSS_SCALE` (for example, from `0.45` to
 `0.40` for slightly smaller formulas, or `0.50` for larger ones). If `sidocd`
 is running, it will automatically trigger a re-render.
+
+---
+
+# Multi-Chapter Books and Large Works (`book.yaml`)
+
+When authoring a larger work – such as a book, technical handbook, or
+multi-chapter report – it is often much cleaner to split the text across
+multiple Markdown files (one file per chapter or organized into
+subdirectories).
+
+In `sidoc`, you do this by placing the files in a dedicated subdirectory under
+`original/` and adding a manifest file named **`book.yaml`**.
+
+## How Book Mode Works
+
+- **Without `book.yaml`:** Each `.md` file in a folder is rendered 1-to-1 into
+  its own `.epub` and `.pdf`.
+- **With `book.yaml`:** The entire directory (including any nested
+  subdirectories) is treated as **a single combined publication**. Individual
+  chapter `.md` files are never rendered standalone; instead they are assembled
+  in order into one shared EPUB and PDF (e.g. `original/my-book/book.yaml`
+  $\rightarrow$ `rendered/my-book.epub` and `rendered/my-book.pdf`).
+- **Cross-chapter references:** Heading IDs (`{#my-section}`), chapter
+  numbering, and the table of contents span the entire book seamlessly so you
+  can link freely across chapters (`[see Chapter 2](#struktur)`). Use
+  chapter-scoped footnote labels (e.g. `[^ch1-1]`) or inline footnotes
+  (`^[Text]`) to avoid label collisions.
+
+## Directory Layout and Included Example Book
+
+The repository includes a ready-to-inspect example book in
+`original/example-book/`:
+
+```text
+original/
+  example-book/
+    book.yaml                # Manifest and shared book metadata
+    book.epub.yaml           # Optional EPUB defaults (e.g. epub-chapter-level: 1)
+    book.pdf.yaml            # Optional PDF defaults (e.g. top-level-division)
+    01-inledning.md          # Chapter 1
+    02-kapitelstruktur.md    # Chapter 2
+    chapters/
+      03-bilaga.md           # Chapter 3 inside a subdirectory
+```
+
+## Step-by-Step: Creating a New Book
+
+1. Create a subdirectory inside `original/`, e.g. `original/my-book/`.
+2. Add your chapter `.md` files (`01-intro.md`, `02-methods.md`, etc.,
+   optionally inside nested folders such as `chapters/`). Start each chapter
+   with a `#` heading.
+3. Create `original/my-book/book.yaml` with the book's metadata and (optionally)
+   explicit chapter order.
+4. *(Optional)* Add `book.epub.yaml` (e.g. `epub-chapter-level: 1` so each `#`
+   chapter becomes its own XHTML file in EPUB) and/or `book.pdf.yaml`.
+5. Render manually or let `bin/sidocd` build automatically on save:
+
+```bash
+# All three invocations render the whole book to rendered/example-book.{epub,pdf}:
+./bin/sidoc-render original/example-book/book.yaml
+./bin/sidoc-render original/example-book
+./bin/sidoc-render original/example-book/01-inledning.md
+```
+
+## Reference of YAML Settings in `book.yaml`
+
+`book.yaml` serves both as the **book manifest** (read by `sidoc-render` and
+`sidocd`) and as a **shared metadata file** (passed to Pandoc via
+`--metadata-file`). Every metadata and template variable from *Complete
+Reference of YAML Settings* works directly in `book.yaml`.
+
+### Book-Specific Keys (`sidoc`)
+
+| Key | Required | Default | Description |
+|-----|----------|---------|-------------|
+| `chapters` | No | All `*.md` recursively in sorted order | YAML list of relative paths (from the book directory) to chapter files in exact order, e.g. `01-intro.md` or `chapters/03-appendix.md`. |
+| `output` | No | Book directory name | Custom output stem without extension. Example: `output: handbook-v2` in `original/my-book/book.yaml` writes `rendered/handbook-v2.epub` and `rendered/handbook-v2.pdf`. |
+
+### Common Metadata and Layout Keys in `book.yaml`
+
+| Key | Target | Example | Description |
+|-----|--------|---------|-------------|
+| `title` | Both | `"My Book"` | Main book title (shown on both PDF and EPUB title pages). |
+| `subtitle` | Both | `"Parts I–III"` | Subtitle on the title page. |
+| `author` | Both | `["Jane Doe"]` | Author(s) (string or list). |
+| `date` | Both | `"2026-12-30"` | Publication or document date. |
+| `lang` | Both | `en` / `sv` | BCP-47 language tag for hyphenation, labels, and metadata. |
+| `rights` | EPUB | `"© 2026 Author"` | Copyright or license text. |
+| `publisher` | EPUB | `"Self-published"` | Publisher name. |
+| `identifier` | EPUB | `"urn:isbn:..."` | ISBN/URN/UUID for the book. |
+| `keywords` | Both | `[handbook, sidoc]` | Metadata keywords. |
+| `abstract` | Both | `\|` *(multiline block)* | Summary / blurb displayed on the title page. |
+| `cover-image` | EPUB | `"cover.png"` | EPUB cover image (relative to the book directory). |
+| `documentclass` | PDF | `report` / `book` | LaTeX document class. |
+| `classoption` | PDF | `[twoside, openany]` | LaTeX class options (e.g. `twocolumn`, `twoside`). |
+| `papersize` | PDF | `a4` / `a5` | PDF page size. |
+| `fontsize` | PDF | `10pt` / `11pt` | Base PDF font size. |
+| `geometry` | PDF | `["margin=2.5cm"]` | PDF page margins. |
+
+### Optional Sidecar Files Inside the Book Directory
+
+| File | Passed As | Typical Use |
+|------|-----------|-------------|
+| `book.pdf.yaml` | `--defaults` (PDF only) | `top-level-division: chapter`, `toc-depth: 2`, custom `include-in-header`. |
+| `book.epub.yaml` | `--defaults` (EPUB only) | `epub-chapter-level: 1`, `epub-cover-image`, custom `css`. |
+
+### Ready-to-Use `book.yaml` Template
+
+```yaml
+title: "Sidoc Example Book"
+subtitle: "A multi-chapter book built with book.yaml"
+author:
+  - "Jane Doe"
+date: "2026-12-30"
+lang: en
+rights: "© 2026 Jane Doe"
+abstract: |
+  Short summary displayed on both the PDF and EPUB title pages.
+
+documentclass: report
+papersize: a4
+fontsize: 10pt
+
+chapters:
+  - 01-intro.md
+  - 02-structure.md
+  - chapters/03-appendix.md
+```
+
+## Real-Time Watching of Book Directories and Subdirectories
+
+The background daemon `bin/sidocd` recursively watches `original/` and **all
+nested subdirectories** using Linux `inotify` (and automatically adds watches
+for newly created subdirectories while running):
+
+- Saving any chapter file (even inside nested folders such as
+  `original/example-book/chapters/03-bilaga.md`), or editing `book.yaml`,
+  `book.pdf.yaml`, `book.epub.yaml`, a local CSS/TeX file, or an image inside
+  the book directory walks up to the nearest `book.yaml` and schedules **one**
+  debounced render job for the entire book.
+- On startup (`scan_md_recursive`), the daemon compares the newest modification
+  time across all files in the book directory against `rendered/<book>.epub`
+  and `rendered/<book>.pdf`.
 
 ---
 
@@ -512,6 +861,221 @@ automatic watching and scheduling.
 - **Signals and graceful shutdown:** On `SIGINT` (Ctrl+C in the foreground) or
   `SIGTERM` (`kill <pid>`), the daemon stops scheduling new jobs, waits for
   running workers to finish, releases resources, and removes the PID file.
+
+---
+
+# Markdown Syntax and Inline LaTeX
+
+`sidoc` runs Pandoc 3 with
+`markdown+raw_html+tex_math_dollars+yaml_metadata_block`. This gives you full
+Pandoc Markdown for document structure and formatting (working identically in
+**both PDF and EPUB**), combined with inline TeX symbols via `$...$` and
+PDF-specific LaTeX commands whenever you need fine-grained control over page
+breaks or appendices.
+
+## Markdown Syntax (PDF & EPUB)
+
+### Headings, IDs, and Unnumbered Sections
+
+Use `#` through `######` for heading levels 1–6. Pandoc attributes inside
+`{...}` let you assign custom anchors for cross-references or exclude a single
+heading from numbering:
+
+```markdown
+# Main Heading
+## Subsection {#custom-id}
+# Appendix {.unnumbered}
+
+See also [the subsection](#custom-id).
+```
+
+### Inline Text Formatting (Emphasis, Bold, Italics, etc.)
+
+| Markdown | Meaning | Result |
+|----------|---------|--------|
+| `*emphasized*` or `_emphasized_` | Emphasis (*italics*) | *emphasized* |
+| `**strongly emphasized**` or `__strongly emphasized__` | Strong emphasis (**bold**) | **strongly emphasized** |
+| `***bold italic***` | Combined bold and italic | ***bold italic*** |
+| `~~strikethrough~~` | Strikeout text | ~~strikethrough~~ |
+| `` `inline code` `` | Monospace inline code | `inline code` |
+| `H~2~O` | Subscript | H~2~O |
+| `2^10^` | Superscript | 2^10^ |
+
+### Lists, Indentation, Blockquotes, and Horizontal Rules
+
+Indentation (typically **2 or 4 spaces**) controls nesting and multi-paragraph
+items in Pandoc Markdown:
+
+```markdown
+- First item
+  - Nested sub-item (indented 2–4 spaces)
+  - Another sub-item
+- Second item
+
+    An additional paragraph belonging to the second item (indented 4 spaces).
+
+1. Ordered item 1
+   1. Nested ordered item
+   2. Second nested item
+2. Ordered item 2
+
+- [x] Completed task
+- [ ] Remaining task
+```
+
+- **Blockquotes:** prefix lines with `> ` (nest with `>> `).
+- **Horizontal rule:** `---` on its own line surrounded by blank lines.
+
+### How the Colon (`:`) Works in Pandoc Markdown
+
+The `:` character serves several distinct roles in Pandoc Markdown:
+
+1. **Definition lists:** A term on one line followed by `: ` (colon + space)
+   on the next line. Continuation paragraphs are indented by 4 spaces:
+
+   ```markdown
+   Sidoc
+   : A local publishing system from Markdown to EPUB and PDF.
+
+       Can include multiple paragraphs when indented by 4 spaces.
+
+   Sidecar file
+   : An optional `.yaml` file placed next to the `.md` file.
+   ```
+
+2. **Table column alignment:** Placing `:` in the separator row sets alignment
+   (`:---` left, `:---:` centered, `---:` right).
+3. **Table captions:** A line starting with `: ` directly below (or above) a
+   table sets its caption.
+4. **Fenced Divs (`:::`):** Three or more colons open and close a named block
+   for custom CSS or filters (e.g. `::: {.note}` ... `:::`).
+
+### Links, Images, and Footnotes
+
+```markdown
+# Link and image with width attribute
+[Pandoc Manual](https://pandoc.org/MANUAL.html)
+![System Overview](images/architecture.png){width=75%}
+
+# Inline footnote and named footnote
+Here is a short footnote^[Direct inline footnote.].
+Here is a longer footnote[^detail].
+
+[^detail]: The footnote body can live further down in the file and
+    span multiple lines.
+```
+
+### Fenced Code Blocks with Syntax Highlighting
+
+Wrap code blocks in triple backticks with a language tag for syntax
+highlighting. Add `.numberLines` for line numbers:
+
+````markdown
+```python {.numberLines startFrom="1"}
+def greet(name: str) -> str:
+    return f"Hello {name}!"
+```
+````
+
+### Tables with Left, Center, and Right Alignment
+
+Pipe tables control column alignment with colons (`:`) in the header separator
+row and accept an optional caption line prefixed with `:`:
+
+```markdown
+| Left-aligned | Centered | Right-aligned |
+|:-------------|:--------:|--------------:|
+| Text A       |  Middle  |          12.5 |
+| Text B       |  Short   |       1,024.0 |
+
+: Example table with left, center, and right alignment.
+```
+
+Rendered output in both PDF and EPUB:
+
+| Left-aligned | Centered | Right-aligned |
+|:-------------|:--------:|--------------:|
+| Text A       |  Middle  |          12.5 |
+| Text B       |  Short   |       1,024.0 |
+
+: Example table with left, center, and right alignment.
+
+### Fenced Divs, Spans, and Raw HTML
+
+- **Fenced Divs and Spans** (`::: {.class}` and `[text]{.class}`) let you tag
+  blocks or inline text for custom EPUB styling via `config/epub.css` or a
+  sidecar stylesheet.
+- **Raw HTML** (such as `<kbd>Ctrl</kbd>+<kbd>C</kbd>` or `<br>`) works
+  directly in EPUB because `raw_html` is enabled, and is ignored in PDF.
+
+---
+
+## Inline LaTeX and Document Commands (PDF Only)
+
+You can write raw LaTeX commands directly inside Markdown. In **PDF**, they
+are passed straight to XeLaTeX; in **EPUB**, Pandoc silently ignores them
+without causing errors.
+
+### Common LaTeX Commands in Document Flow
+
+| Command | Effect in PDF (XeLaTeX) | Effect in EPUB |
+|---------|-------------------------|----------------|
+| `\newpage` | Forces a page break immediately. | Ignored |
+| `\clearpage` | Starts a new page and flushes pending floats (figures/tables). | Ignored |
+| `\appendix` | Switches subsequent `#` chapters to lettered appendices (`A`, `B`, `C`, …). | Ignored |
+| `\tableofcontents` | Inserts a table of contents at the current position (when `toc: false`). | Ignored |
+| `\listoffigures` | Inserts a List of Figures at the current position. | Ignored |
+| `\listoftables` | Inserts a List of Tables at the current position. | Ignored |
+| `\frontmatter` / `\mainmatter` / `\backmatter` | Switches page numbering and book structure (for `documentclass: book`). | Ignored |
+| `\vspace{1cm}` / `\hspace{1em}` | Adds explicit vertical or horizontal spacing. | Ignored |
+| `\noindent` | Suppresses first-line indentation on the following paragraph. | Ignored |
+| `\thispagestyle{empty}` | Hides header and footer on the current page. | Ignored |
+
+### Example: Appendices with `\appendix`
+
+```markdown
+\appendix
+
+# Technical Specifications
+
+This chapter becomes **Appendix A** in PDF.
+```
+
+> **Tip on format-specific raw blocks:** To target only PDF or only EPUB
+> explicitly, use Pandoc raw attribute blocks: ```` ```{=latex} ... ``` ````
+> (PDF only) and ```` ```{=html} ... ``` ```` (EPUB only).
+
+---
+
+## Common Inline Symbols and Arrows via `$...$` (PDF & EPUB)
+
+Any TeX expression wrapped in `$...$` is typeset natively by XeLaTeX in PDF and
+rendered to transparent high-DPI PNG images in EPUB – so all of these work in
+**both formats**.
+
+### Arrows
+
+| Code | Result | Code | Result |
+|------|--------|------|--------|
+| `$\leftarrow$` | $\leftarrow$ | `$\Leftarrow$` | $\Leftarrow$ |
+| `$\rightarrow$` | $\rightarrow$ | `$\Rightarrow$` | $\Rightarrow$ |
+| `$\leftrightarrow$` | $\leftrightarrow$ | `$\Leftrightarrow$` | $\Leftrightarrow$ |
+| `$\longleftarrow$` | $\longleftarrow$ | `$\longrightarrow$` | $\longrightarrow$ |
+| `$\hookleftarrow$` | $\hookleftarrow$ | `$\mapsto$` | $\mapsto$ |
+| `$\uparrow$` | $\uparrow$ | `$\downarrow$` | $\downarrow$ |
+
+### Operators, Relations, and Common Symbols
+
+| Code | Result | Code | Result |
+|------|--------|------|--------|
+| `$\pm$` | $\pm$ | `$\approx$` | $\approx$ |
+| `$\times$` | $\times$ | `$\neq$` | $\neq$ |
+| `$\cdot$` | $\cdot$ | `$\leq$` / `$\geq$` | $\leq$ / $\geq$ |
+| `$\div$` | $\div$ | `$\equiv$` | $\equiv$ |
+| `$\in$` / `$\notin$` | $\in$ / $\notin$ | `$\subset$` | $\subset$ |
+| `$\cup$` / `$\cap$` | $\cup$ / $\cap$ | `$\forall$` / `$\exists$` | $\forall$ / $\exists$ |
+| `$\infty$` | $\infty$ | `$\partial$` / `$\nabla$` | $\partial$ / $\nabla$ |
+| `$90^\circ$` | $90^\circ$ | `$\alpha, \beta, \gamma, \Delta, \lambda, \pi, \Sigma, \Omega$` | $\alpha, \beta, \gamma, \Delta, \lambda, \pi, \Sigma, \Omega$ |
 
 ---
 
@@ -579,5 +1143,9 @@ The test suite in `tests/run_tests.sh` verifies four areas:
 - **Missing font in XeLaTeX:** Check installed system fonts with `fc-list` and
   update `mainfont`, `sansfont`, `monofont`, or `mathfont` in
   `config/metadata.yaml` (or per document in `<file>.yaml`/frontmatter).
+- **Missing or duplicate numbers (e.g. `1.`) in the EPUB table of contents:**
+  Verify that `number-sections: true` is enabled in `config/epub.yaml` (or
+  `<file>.epub.yaml`) and that `config/epub.css` is included (or that your
+  custom CSS sets `nav#toc ol, ol.toc { list-style-type: none; }`).
 - **Math PNG looks off or stale cache suspected:** Run `rm -rf .cache/math` (or
   `make clean && make`) and re-render the document.

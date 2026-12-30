@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# sidoc-render: Render a Markdown file from original/ into EPUB and PDF in rendered/.
-# Usage: sidoc-render <input.md> [original_dir] [rendered_dir] [config_dir]
+# sidoc-render: Render a Markdown file or a multi-chapter book (book.yaml)
+# from original/ into EPUB and PDF in rendered/.
+# Usage: sidoc-render <input.md | book.yaml | book_dir> [original_dir] [rendered_dir] [config_dir]
 
 set -euo pipefail
 
@@ -20,35 +21,39 @@ if [[ "${1:-}" == "-v" || "${1:-}" == "--version" ]]; then
 fi
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 <input.md> [original_dir] [rendered_dir] [config_dir]" >&2
+  echo "Usage: $0 <input.md | book.yaml | book_dir> [original_dir] [rendered_dir] [config_dir]" >&2
   exit 2
 fi
 
-INPUT_MD="$(readlink -f "$1")"
+RAW_INPUT="$(readlink -f "$1")"
 ORIGINAL_DIR="$(readlink -f "${2:-$PROJECT_ROOT/original}")"
 RENDERED_DIR="$(readlink -f "${3:-$PROJECT_ROOT/rendered}")"
 CONFIG_DIR="$(readlink -f "${4:-$PROJECT_ROOT/config}")"
 
-if [[ ! -f "$INPUT_MD" ]]; then
-  echo "[sidoc-render] Error: input file not found: $INPUT_MD" >&2
+if [[ ! -e "$RAW_INPUT" ]]; then
+  echo "[sidoc-render] Error: input not found: $RAW_INPUT" >&2
   exit 1
 fi
 
-# Compute relative path from ORIGINAL_DIR (or fallback to basename)
-case "$INPUT_MD" in
-  "$ORIGINAL_DIR"/*)
-    REL_PATH="${INPUT_MD#"$ORIGINAL_DIR"/}"
-    ;;
-  *)
-    REL_PATH="$(basename "$INPUT_MD")"
-    ;;
-esac
-
-REL_STEM="${REL_PATH%.md}"
-OUT_EPUB="$RENDERED_DIR/${REL_STEM}.epub"
-OUT_PDF="$RENDERED_DIR/${REL_STEM}.pdf"
-OUT_DIR="$(dirname "$OUT_EPUB")"
-mkdir -p "$OUT_DIR"
+# Detect whether the input is a book directory, a book.yaml manifest, or a file
+# inside a book directory (any ancestor under ORIGINAL_DIR containing book.yaml).
+BOOK_YAML=""
+if [[ -d "$RAW_INPUT" && -f "$RAW_INPUT/book.yaml" ]]; then
+  BOOK_YAML="$RAW_INPUT/book.yaml"
+elif [[ -f "$RAW_INPUT" && "$(basename "$RAW_INPUT")" == "book.yaml" ]]; then
+  BOOK_YAML="$RAW_INPUT"
+elif [[ -f "$RAW_INPUT" ]]; then
+  cur_dir="$(dirname "$RAW_INPUT")"
+  while [[ "$cur_dir" == "$ORIGINAL_DIR"/* ]]; do
+    if [[ -f "$cur_dir/book.yaml" ]]; then
+      BOOK_YAML="$cur_dir/book.yaml"
+      break
+    fi
+    parent="$(dirname "$cur_dir")"
+    [[ "$parent" == "$cur_dir" ]] && break
+    cur_dir="$parent"
+  done
+fi
 
 # Load optional math rendering settings
 if [[ -f "$CONFIG_DIR/math.env" ]]; then
@@ -62,11 +67,161 @@ export SIDOC_SRC_DIR="$SRC_DIR"
 export SIDOC_MATH_CACHE="${SIDOC_MATH_CACHE:-$PROJECT_ROOT/.cache/math}"
 mkdir -p "$SIDOC_MATH_CACHE"
 
-# Optional per-file sidecar configurations next to the .md file
-INPUT_STEM="${INPUT_MD%.md}"
-SIDECAR_COMMON="${INPUT_STEM}.yaml"
-SIDECAR_PDF="${INPUT_STEM}.pdf.yaml"
-SIDECAR_EPUB="${INPUT_STEM}.epub.yaml"
+INPUT_FILES=()
+EXTRA_RESOURCE_PATHS=()
+PANDOC_EXTRA_ARGS=()
+
+if [[ -n "$BOOK_YAML" ]]; then
+  # --- Multi-chapter book mode (book.yaml) ---
+  BOOK_DIR="$(dirname "$BOOK_YAML")"
+  SIDECAR_COMMON="$BOOK_YAML"
+  SIDECAR_PDF="$BOOK_DIR/book.pdf.yaml"
+  SIDECAR_EPUB="$BOOK_DIR/book.epub.yaml"
+
+  # Parse optional `output:` and `chapters:` from book.yaml via Python 3 (stdlib only)
+  BOOK_INFO="$(python3 - "$BOOK_YAML" "$BOOK_DIR" <<'PY'
+import os, re, sys
+from pathlib import Path
+
+yaml_path = Path(sys.argv[1])
+book_dir = Path(sys.argv[2])
+
+output_name = ""
+chapters = []
+in_chapters = False
+
+def unquote(val: str) -> str:
+    val = val.strip()
+    if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+        return val[1:-1]
+    return val
+
+for raw_line in yaml_path.read_text(encoding="utf-8").splitlines():
+    stripped = raw_line.strip()
+    if not stripped or stripped.startswith("#"):
+        continue
+    if in_chapters:
+        m_item = re.match(r"^\s*-\s+(.+?)\s*(?:#.*)?$", raw_line)
+        if m_item:
+            chapters.append(unquote(m_item.group(1)))
+            continue
+        if not raw_line[0].isspace():
+            in_chapters = False
+    m_out = re.match(r"^output\s*:\s*(.+?)\s*(?:#.*)?$", raw_line)
+    if m_out:
+        output_name = unquote(m_out.group(1))
+        continue
+    if re.match(r"^chapters\s*:\s*(?:#.*)?$", raw_line):
+        in_chapters = True
+        continue
+
+if not chapters:
+    # Auto-discover all .md files recursively inside book_dir in sorted order
+    found = []
+    for root, dirs, files in os.walk(book_dir):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for fname in sorted(files):
+            if fname.startswith(".") or not fname.endswith(".md"):
+                continue
+            rel = os.path.relpath(os.path.join(root, fname), book_dir)
+            found.append(rel)
+    chapters = sorted(found)
+
+print(f"OUTPUT\t{output_name}")
+for ch in chapters:
+    print(f"CHAPTER\t{ch}")
+PY
+)"
+
+  CUSTOM_OUTPUT=""
+  while IFS=$'\t' read -r tag val; do
+    case "$tag" in
+      OUTPUT)
+        CUSTOM_OUTPUT="$val"
+        ;;
+      CHAPTER)
+        [[ -z "$val" ]] && continue
+        ch_path="$BOOK_DIR/$val"
+        if [[ ! -f "$ch_path" ]]; then
+          echo "[sidoc-render] Error: chapter file not found: $ch_path (from $BOOK_YAML)" >&2
+          exit 1
+        fi
+        INPUT_FILES+=("$ch_path")
+        EXTRA_RESOURCE_PATHS+=("$(dirname "$ch_path")")
+        ;;
+    esac
+  done <<< "$BOOK_INFO"
+
+  if [[ ${#INPUT_FILES[@]} -eq 0 ]]; then
+    echo "[sidoc-render] Error: no Markdown chapter files found for $BOOK_YAML" >&2
+    exit 1
+  fi
+
+  # Compute output stem relative to ORIGINAL_DIR
+  case "$BOOK_DIR" in
+    "$ORIGINAL_DIR"/*)
+      REL_BOOK_DIR="${BOOK_DIR#"$ORIGINAL_DIR"/}"
+      ;;
+    *)
+      REL_BOOK_DIR="$(basename "$BOOK_DIR")"
+      ;;
+  esac
+
+  if [[ -n "$CUSTOM_OUTPUT" ]]; then
+    REL_PARENT="$(dirname "$REL_BOOK_DIR")"
+    if [[ "$REL_PARENT" == "." ]]; then
+      REL_STEM="$CUSTOM_OUTPUT"
+    else
+      REL_STEM="$REL_PARENT/$CUSTOM_OUTPUT"
+    fi
+  else
+    REL_STEM="$REL_BOOK_DIR"
+  fi
+  REL_LABEL="${REL_BOOK_DIR}/book.yaml (${#INPUT_FILES[@]} chapters)"
+  EXTRA_RESOURCE_PATHS+=("$BOOK_DIR")
+else
+  # --- Single-file mode (1-to-1) ---
+  INPUT_MD="$RAW_INPUT"
+  if [[ ! -f "$INPUT_MD" ]]; then
+    echo "[sidoc-render] Error: input file not found: $INPUT_MD" >&2
+    exit 1
+  fi
+
+  case "$INPUT_MD" in
+    "$ORIGINAL_DIR"/*)
+      REL_PATH="${INPUT_MD#"$ORIGINAL_DIR"/}"
+      ;;
+    *)
+      REL_PATH="$(basename "$INPUT_MD")"
+      ;;
+  esac
+
+  REL_STEM="${REL_PATH%.md}"
+  REL_LABEL="$REL_PATH"
+  INPUT_FILES+=("$INPUT_MD")
+  EXTRA_RESOURCE_PATHS+=("$(dirname "$INPUT_MD")")
+
+  INPUT_STEM="${INPUT_MD%.md}"
+  SIDECAR_COMMON="${INPUT_STEM}.yaml"
+  SIDECAR_PDF="${INPUT_STEM}.pdf.yaml"
+  SIDECAR_EPUB="${INPUT_STEM}.epub.yaml"
+fi
+
+OUT_EPUB="$RENDERED_DIR/${REL_STEM}.epub"
+OUT_PDF="$RENDERED_DIR/${REL_STEM}.pdf"
+OUT_DIR="$(dirname "$OUT_EPUB")"
+mkdir -p "$OUT_DIR"
+
+# Deduplicate resource paths
+RESOURCE_PATH=""
+declare -A SEEN_RP=()
+for rp in "${EXTRA_RESOURCE_PATHS[@]}" "$PROJECT_ROOT"; do
+  if [[ -n "$rp" && -z "${SEEN_RP[$rp]:-}" ]]; then
+    SEEN_RP["$rp"]=1
+    RESOURCE_PATH="${RESOURCE_PATH:+${RESOURCE_PATH}:}$rp"
+  fi
+done
+EPUB_RESOURCE_PATH="${RESOURCE_PATH}:${SIDOC_MATH_CACHE}"
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sidoc-render.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -83,7 +238,8 @@ status=0
 EPUB_ARGS=(
   --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
   --lua-filter="$SRC_DIR/math_to_img.lua"
-  --resource-path="$(dirname "$INPUT_MD"):$PROJECT_ROOT:$SIDOC_MATH_CACHE"
+  --resource-path="$EPUB_RESOURCE_PATH"
+  "${PANDOC_EXTRA_ARGS[@]}"
 )
 if [[ -f "$CONFIG_DIR/epub.yaml" ]]; then
   EPUB_ARGS+=(--defaults="$CONFIG_DIR/epub.yaml")
@@ -98,11 +254,11 @@ if [[ -f "$SIDECAR_COMMON" ]]; then
   EPUB_ARGS+=(--metadata-file="$SIDECAR_COMMON")
 fi
 
-echo "[sidoc-render] EPUB: $REL_PATH -> ${REL_STEM}.epub"
-if pandoc "${EPUB_ARGS[@]}" "$INPUT_MD" -o "$TMP_EPUB"; then
+echo "[sidoc-render] EPUB: $REL_LABEL -> ${REL_STEM}.epub"
+if pandoc "${EPUB_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_EPUB"; then
   mv -f "$TMP_EPUB" "$OUT_EPUB"
 else
-  echo "[sidoc-render] ERROR: EPUB rendering failed for $REL_PATH" >&2
+  echo "[sidoc-render] ERROR: EPUB rendering failed for $REL_LABEL" >&2
   status=1
 fi
 
@@ -110,7 +266,8 @@ fi
 PDF_ARGS=(
   --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
   --lua-filter="$SRC_DIR/mathml_to_tex.lua"
-  --resource-path="$(dirname "$INPUT_MD"):$PROJECT_ROOT"
+  --resource-path="$RESOURCE_PATH"
+  "${PANDOC_EXTRA_ARGS[@]}"
 )
 if [[ -f "$CONFIG_DIR/pdf.yaml" ]]; then
   PDF_ARGS+=(--defaults="$CONFIG_DIR/pdf.yaml")
@@ -125,11 +282,11 @@ if [[ -f "$SIDECAR_COMMON" ]]; then
   PDF_ARGS+=(--metadata-file="$SIDECAR_COMMON")
 fi
 
-echo "[sidoc-render] PDF:  $REL_PATH -> ${REL_STEM}.pdf"
-if pandoc "${PDF_ARGS[@]}" "$INPUT_MD" -o "$TMP_PDF"; then
+echo "[sidoc-render] PDF:  $REL_LABEL -> ${REL_STEM}.pdf"
+if pandoc "${PDF_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_PDF"; then
   mv -f "$TMP_PDF" "$OUT_PDF"
 else
-  echo "[sidoc-render] ERROR: PDF rendering failed for $REL_PATH" >&2
+  echo "[sidoc-render] ERROR: PDF rendering failed for $REL_LABEL" >&2
   status=1
 fi
 

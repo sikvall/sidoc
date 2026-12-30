@@ -1,0 +1,30 @@
+# Manifest och gemensam metadata för en flerkapitelsbok i sidoc.
+# Hela denna mapp renderas som ETT dokument till rendered/example-book.{epub,pdf}.
+
+title: "Sidoc Exempelbok"
+subtitle: "En flerkapitelsbok byggd med book.yaml och separata kapitelfiler"
+author:
+  - "Sidoc-projektet"
+date: "2026-12-30"
+lang: sv
+rights: "© 2026 Sidoc-projektet"
+keywords:
+  - sidoc
+  - exempelbok
+  - epub
+  - pdf
+abstract: |
+  Denna exempelbok visar hur ett större dokument delas upp i flera
+  Markdown-filer (inklusive underkataloger) och sammanfogas automatiskt av
+  sidoc till en enda EPUB och PDF med hjälp av book.yaml.
+
+# Valfria typografi- och layoutinställningar för boken:
+documentclass: report
+papersize: a4
+fontsize: 10pt
+
+# Explicit kapitelordning (utelämnas denna tas alla *.md rekursivt i alfabetisk ordning):
+chapters:
+  - 01-inledning.md
+  - 02-kapitelstruktur.md
+  - chapters/03-bilaga.md

@@ -34,7 +34,7 @@ abstract: |
 # linestretch: 1.15           # Byt radavstånd
 # geometry:
 #   - margin=2cm              # Byt sidmarginaler
-# documentclass: report       # Byt LaTeX-dokumentklass (t.ex. article, report)
+# documentclass: article      # Byt LaTeX-dokumentklass (t.ex. article, report, book)
 # toc: false                  # Stäng av innehållsförteckning
 # number-sections: false      # Stäng av sektionsnumrering
 ---

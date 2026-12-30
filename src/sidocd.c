@@ -81,6 +81,151 @@ static bool has_md_suffix(const char *name) {
     return len > 3 && strcmp(name + len - 3, ".md") == 0;
 }
 
+static bool has_suffix(const char *str, const char *suffix) {
+    size_t slen = strlen(str);
+    size_t suflen = strlen(suffix);
+    if (suflen > slen) {
+        return false;
+    }
+    return strcmp(str + slen - suflen, suffix) == 0;
+}
+
+/* Check if `path` (file or dir) is inside a book directory under `input_root`
+ * (i.e. some directory strictly below `input_root` contains `book.yaml`). */
+static bool find_book_manifest(const char *path, const char *input_root,
+                               char *out_manifest, size_t out_size) {
+    size_t root_len = strlen(input_root);
+    if (strncmp(path, input_root, root_len) != 0 || path[root_len] != '/') {
+        return false;
+    }
+
+    char cur[PATH_MAX];
+    if (strlen(path) >= sizeof(cur)) {
+        return false;
+    }
+    strcpy(cur, path);
+
+    struct stat st;
+    if (stat(cur, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        char *slash = strrchr(cur, '/');
+        if (!slash) {
+            return false;
+        }
+        *slash = '\0';
+    }
+
+    while (strlen(cur) > root_len && strncmp(cur, input_root, root_len) == 0 && cur[root_len] == '/') {
+        char candidate[PATH_MAX];
+        int n = snprintf(candidate, sizeof(candidate), "%s/book.yaml", cur);
+        if (n > 0 && (size_t)n < sizeof(candidate) && access(candidate, F_OK) == 0) {
+            if ((size_t)n < out_size) {
+                strcpy(out_manifest, candidate);
+                return true;
+            }
+            return false;
+        }
+        char *slash = strrchr(cur, '/');
+        if (!slash || slash == cur) {
+            break;
+        }
+        *slash = '\0';
+    }
+
+    return false;
+}
+
+/* Read optional top-level `output: <name>` from book.yaml. */
+static bool read_book_output_name(const char *book_yaml, char *out_name, size_t out_size) {
+    FILE *fp = fopen(book_yaml, "r");
+    if (!fp) {
+        return false;
+    }
+    char line[1024];
+    bool found = false;
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        if (strncmp(line, "output", 6) != 0) {
+            continue;
+        }
+        char *p = line + 6;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p != ':') {
+            continue;
+        }
+        p++;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        /* Strip trailing comment, newline, and whitespace */
+        char *hash = strchr(p, '#');
+        if (hash) {
+            *hash = '\0';
+        }
+        size_t len = strlen(p);
+        while (len > 0 && (p[len - 1] == '\n' || p[len - 1] == '\r' ||
+                           p[len - 1] == ' ' || p[len - 1] == '\t')) {
+            p[--len] = '\0';
+        }
+        if (len >= 2 && ((p[0] == '"' && p[len - 1] == '"') ||
+                         (p[0] == '\'' && p[len - 1] == '\''))) {
+            p[len - 1] = '\0';
+            p++;
+            len -= 2;
+        }
+        if (len > 0 && len < out_size) {
+            strcpy(out_name, p);
+            found = true;
+            break;
+        }
+    }
+    fclose(fp);
+    return found;
+}
+
+/* Return newest mtime across all book sources (.md, book*.yaml, .css, .tex) in dir_path. */
+static time_t newest_book_mtime(const char *dir_path) {
+    DIR *dir = opendir(dir_path);
+    if (!dir) {
+        return 0;
+    }
+    time_t newest = 0;
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL) {
+        if (de->d_name[0] == '.') {
+            continue;
+        }
+        char full[PATH_MAX];
+        int n = snprintf(full, sizeof(full), "%s/%s", dir_path, de->d_name);
+        if (n < 0 || (size_t)n >= sizeof(full)) {
+            continue;
+        }
+        struct stat st;
+        if (lstat(full, &st) != 0) {
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            time_t sub = newest_book_mtime(full);
+            if (sub > newest) {
+                newest = sub;
+            }
+        } else if (S_ISREG(st.st_mode)) {
+            if (has_md_suffix(de->d_name) ||
+                strcmp(de->d_name, "book.yaml") == 0 ||
+                strcmp(de->d_name, "book.pdf.yaml") == 0 ||
+                strcmp(de->d_name, "book.epub.yaml") == 0 ||
+                has_suffix(de->d_name, ".css") ||
+                has_suffix(de->d_name, ".tex")) {
+                if (st.st_mtime > newest) {
+                    newest = st.st_mtime;
+                }
+            }
+        }
+    }
+    closedir(dir);
+    return newest;
+}
+
 static int resolve_abs_path(const char *in, char *out, size_t out_size) {
     char tmp[PATH_MAX];
     if (realpath(in, tmp) != NULL) {
@@ -107,6 +252,55 @@ static int resolve_abs_path(const char *in, char *out, size_t out_size) {
 
 static void scan_md_recursive(const char *dir_path, const config_t *cfg,
                               job_queue_t *q, bool force_all, uint64_t now_ms) {
+    /* If this subdirectory contains book.yaml, treat the entire subtree as one book. */
+    if (strcmp(dir_path, cfg->input_dir) != 0) {
+        char book_yaml[PATH_MAX];
+        int nb = snprintf(book_yaml, sizeof(book_yaml), "%s/book.yaml", dir_path);
+        if (nb > 0 && (size_t)nb < sizeof(book_yaml) && access(book_yaml, F_OK) == 0) {
+            bool needs_render = force_all;
+            if (!needs_render) {
+                size_t root_len = strlen(cfg->input_dir);
+                const char *rel_dir = dir_path;
+                if (strncmp(dir_path, cfg->input_dir, root_len) == 0 && dir_path[root_len] == '/') {
+                    rel_dir = dir_path + root_len + 1;
+                }
+                char custom_out[256];
+                char rel_stem[PATH_MAX];
+                if (read_book_output_name(book_yaml, custom_out, sizeof(custom_out))) {
+                    const char *last_slash = strrchr(rel_dir, '/');
+                    if (last_slash) {
+                        snprintf(rel_stem, sizeof(rel_stem), "%.*s/%s",
+                                 (int)(last_slash - rel_dir), rel_dir, custom_out);
+                    } else {
+                        snprintf(rel_stem, sizeof(rel_stem), "%s", custom_out);
+                    }
+                } else {
+                    snprintf(rel_stem, sizeof(rel_stem), "%s", rel_dir);
+                }
+
+                char epub_path[PATH_MAX];
+                char pdf_path[PATH_MAX];
+                int ne = snprintf(epub_path, sizeof(epub_path), "%s/%s.epub",
+                                  cfg->output_dir, rel_stem);
+                int np = snprintf(pdf_path, sizeof(pdf_path), "%s/%s.pdf",
+                                  cfg->output_dir, rel_stem);
+                if (ne > 0 && (size_t)ne < sizeof(epub_path) &&
+                    np > 0 && (size_t)np < sizeof(pdf_path)) {
+                    time_t newest = newest_book_mtime(dir_path);
+                    struct stat st_epub, st_pdf;
+                    if (stat(epub_path, &st_epub) != 0 || stat(pdf_path, &st_pdf) != 0 ||
+                        st_epub.st_mtime < newest || st_pdf.st_mtime < newest) {
+                        needs_render = true;
+                    }
+                }
+            }
+            if (needs_render) {
+                queue_schedule(q, book_yaml, now_ms, force_all ? cfg->debounce_ms : 0);
+            }
+            return;
+        }
+    }
+
     DIR *dir = opendir(dir_path);
     if (!dir) {
         return;
@@ -172,11 +366,26 @@ static void on_watch_event(watch_event_kind_t kind, const char *path, void *user
     uint64_t now = monotonic_ms();
 
     if (kind == EVENT_CONFIG_CHANGED) {
-        log_msg("INFO", "Config changed (%s), scheduling re-render of all Markdown files", path);
+        log_msg("INFO", "Config changed (%s), scheduling re-render of all Markdown files and books", path);
         scan_md_recursive(ctx->cfg->input_dir, ctx->cfg, ctx->queue, true, now);
+    } else if (kind == EVENT_DIR_ADDED) {
+        char book_yaml[PATH_MAX];
+        if (find_book_manifest(path, ctx->cfg->input_dir, book_yaml, sizeof(book_yaml))) {
+            log_msg("INFO", "Book subdirectory added (%s), scheduling book render", path);
+            queue_schedule(ctx->queue, book_yaml, now, ctx->cfg->debounce_ms);
+        } else {
+            log_msg("INFO", "Directory added, scanning: %s", path);
+            scan_md_recursive(path, ctx->cfg, ctx->queue, false, now);
+        }
     } else if (kind == EVENT_MD_CHANGED) {
-        log_msg("INFO", "Change detected: %s", path);
-        queue_schedule(ctx->queue, path, now, ctx->cfg->debounce_ms);
+        char book_yaml[PATH_MAX];
+        if (find_book_manifest(path, ctx->cfg->input_dir, book_yaml, sizeof(book_yaml))) {
+            log_msg("INFO", "Book file changed (%s), scheduling book render", path);
+            queue_schedule(ctx->queue, book_yaml, now, ctx->cfg->debounce_ms);
+        } else if (has_md_suffix(path)) {
+            log_msg("INFO", "Change detected: %s", path);
+            queue_schedule(ctx->queue, path, now, ctx->cfg->debounce_ms);
+        }
     }
 }
 

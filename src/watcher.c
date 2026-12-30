@@ -264,6 +264,13 @@ int watcher_process_events(watcher_t *w, watch_event_cb cb, void *userdata) {
                 if (ev->mask & (IN_CREATE | IN_MOVED_TO)) {
                     watch_kind_t k = entry->kind;
                     watcher_add_recursive(w, full_path, k);
+                    if (cb) {
+                        if (k == WATCH_CONFIG) {
+                            cb(EVENT_CONFIG_CHANGED, full_path, userdata);
+                        } else {
+                            cb(EVENT_DIR_ADDED, full_path, userdata);
+                        }
+                    }
                 }
                 continue;
             }
@@ -277,7 +284,16 @@ int watcher_process_events(watcher_t *w, watch_event_cb cb, void *userdata) {
                     cb(EVENT_CONFIG_CHANGED, full_path, userdata);
                 }
             } else {
-                if (has_suffix(ev->name, ".md")) {
+                if (has_suffix(ev->name, ".md") ||
+                    strcmp(ev->name, "book.yaml") == 0 ||
+                    strcmp(ev->name, "book.pdf.yaml") == 0 ||
+                    strcmp(ev->name, "book.epub.yaml") == 0 ||
+                    has_suffix(ev->name, ".css") ||
+                    has_suffix(ev->name, ".tex") ||
+                    has_suffix(ev->name, ".png") ||
+                    has_suffix(ev->name, ".jpg") ||
+                    has_suffix(ev->name, ".jpeg") ||
+                    has_suffix(ev->name, ".svg")) {
                     if (cb) {
                         cb(EVENT_MD_CHANGED, full_path, userdata);
                     }
