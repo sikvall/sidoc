@@ -173,6 +173,13 @@ static bool read_book_output_name(const char *book_yaml, char *out_name, size_t 
             p++;
             len -= 2;
         }
+        if (len > 5 && strcmp(p + len - 5, ".epub") == 0) {
+            len -= 5;
+            p[len] = '\0';
+        } else if (len > 4 && strcmp(p + len - 4, ".pdf") == 0) {
+            len -= 4;
+            p[len] = '\0';
+        }
         if (len > 0 && len < out_size) {
             strcpy(out_name, p);
             found = true;
@@ -215,7 +222,11 @@ static time_t newest_book_mtime(const char *dir_path) {
                 strcmp(de->d_name, "book.pdf.yaml") == 0 ||
                 strcmp(de->d_name, "book.epub.yaml") == 0 ||
                 has_suffix(de->d_name, ".css") ||
-                has_suffix(de->d_name, ".tex")) {
+                has_suffix(de->d_name, ".tex") ||
+                has_suffix(de->d_name, ".png") ||
+                has_suffix(de->d_name, ".jpg") ||
+                has_suffix(de->d_name, ".jpeg") ||
+                has_suffix(de->d_name, ".svg")) {
                 if (st.st_mtime > newest) {
                     newest = st.st_mtime;
                 }
@@ -223,6 +234,64 @@ static time_t newest_book_mtime(const char *dir_path) {
         }
     }
     closedir(dir);
+    return newest;
+}
+
+/* Return newest mtime across all regular files in config_dir (recursively). */
+static time_t newest_dir_mtime(const char *dir_path) {
+    DIR *dir = opendir(dir_path);
+    if (!dir) {
+        return 0;
+    }
+    time_t newest = 0;
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL) {
+        if (de->d_name[0] == '.') {
+            continue;
+        }
+        char full[PATH_MAX];
+        int n = snprintf(full, sizeof(full), "%s/%s", dir_path, de->d_name);
+        if (n < 0 || (size_t)n >= sizeof(full)) {
+            continue;
+        }
+        struct stat st;
+        if (lstat(full, &st) != 0) {
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            time_t sub = newest_dir_mtime(full);
+            if (sub > newest) {
+                newest = sub;
+            }
+        } else if (S_ISREG(st.st_mode)) {
+            if (st.st_mtime > newest) {
+                newest = st.st_mtime;
+            }
+        }
+    }
+    closedir(dir);
+    return newest;
+}
+
+/* Return newest mtime of a standalone .md file and any sibling sidecar configs. */
+static time_t newest_single_md_mtime(const char *md_path, time_t md_mtime) {
+    time_t newest = md_mtime;
+    size_t len = strlen(md_path);
+    if (len <= 3) {
+        return newest;
+    }
+    size_t stem_len = len - 3;
+    const char *suffixes[] = { ".yaml", ".pdf.yaml", ".epub.yaml" };
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); ++i) {
+        char sc[PATH_MAX];
+        int n = snprintf(sc, sizeof(sc), "%.*s%s", (int)stem_len, md_path, suffixes[i]);
+        if (n > 0 && (size_t)n < sizeof(sc)) {
+            struct stat st;
+            if (stat(sc, &st) == 0 && st.st_mtime > newest) {
+                newest = st.st_mtime;
+            }
+        }
+    }
     return newest;
 }
 
@@ -287,6 +356,10 @@ static void scan_md_recursive(const char *dir_path, const config_t *cfg,
                 if (ne > 0 && (size_t)ne < sizeof(epub_path) &&
                     np > 0 && (size_t)np < sizeof(pdf_path)) {
                     time_t newest = newest_book_mtime(dir_path);
+                    time_t cfg_mtime = newest_dir_mtime(cfg->config_dir);
+                    if (cfg_mtime > newest) {
+                        newest = cfg_mtime;
+                    }
                     struct stat st_epub, st_pdf;
                     if (stat(epub_path, &st_epub) != 0 || stat(pdf_path, &st_pdf) != 0 ||
                         st_epub.st_mtime < newest || st_pdf.st_mtime < newest) {
@@ -345,9 +418,14 @@ static void scan_md_recursive(const char *dir_path, const config_t *cfg,
                     continue;
                 }
 
+                time_t newest = newest_single_md_mtime(full, st.st_mtime);
+                time_t cfg_mtime = newest_dir_mtime(cfg->config_dir);
+                if (cfg_mtime > newest) {
+                    newest = cfg_mtime;
+                }
                 struct stat st_epub, st_pdf;
                 if (stat(epub_path, &st_epub) != 0 || stat(pdf_path, &st_pdf) != 0 ||
-                    st_epub.st_mtime < st.st_mtime || st_pdf.st_mtime < st.st_mtime) {
+                    st_epub.st_mtime < newest || st_pdf.st_mtime < newest) {
                     needs_render = true;
                 }
             }
@@ -376,6 +454,12 @@ static void on_watch_event(watch_event_kind_t kind, const char *path, void *user
         } else {
             log_msg("INFO", "Directory added, scanning: %s", path);
             scan_md_recursive(path, ctx->cfg, ctx->queue, false, now);
+        }
+    } else if (kind == EVENT_MD_REMOVED) {
+        char book_yaml[PATH_MAX];
+        if (find_book_manifest(path, ctx->cfg->input_dir, book_yaml, sizeof(book_yaml))) {
+            log_msg("INFO", "Book chapter removed (%s), scheduling book render", path);
+            queue_schedule(ctx->queue, book_yaml, now, ctx->cfg->debounce_ms);
         }
     } else if (kind == EVENT_MD_CHANGED) {
         char book_yaml[PATH_MAX];

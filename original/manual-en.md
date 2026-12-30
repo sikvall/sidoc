@@ -15,11 +15,12 @@ keywords:
   - pdf
   - mathml
 abstract: |
-  This manual documents the architecture, installation, everyday usage, and
-  especially how configurations are structured and controlled in sidoc. It
-  covers the three-level configuration hierarchy, every global file in config/,
-  per-document control via sidecar files and YAML frontmatter, math rendering
-  environment variables, and controlling the sidocd background daemon.
+  This manual documents the architecture, installation, everyday usage,
+  configuration, multi-chapter books (book.yaml), Markdown syntax, inline
+  LaTeX, and math support in sidoc. It covers the three-level configuration
+  hierarchy, every global file in config/, a complete YAML reference,
+  per-document control via sidecar files and YAML frontmatter, real-time
+  watching with the sidocd background daemon, plus testing and troubleshooting.
 ---
 
 # Overview
@@ -53,7 +54,7 @@ The system consists of three main parts:
 
 | Directory / File | Purpose |
 |------------------|---------|
-| `original/` | Markdown source files (`.md`) and optional per-file sidecar configurations (`.yaml`, `.pdf.yaml`, `.epub.yaml`). |
+| `original/` | Markdown source files (`.md`), optional per-file sidecar configurations (`.yaml`, `.pdf.yaml`, `.epub.yaml`), and multi-chapter books in subdirectories containing `book.yaml` (e.g. `original/example-book/`). |
 | `rendered/` | Generated `.epub` and `.pdf` files mirroring the relative path structure of `original/`. |
 | `config/` | Global configuration files (`metadata.yaml`, `pdf.yaml`, `header.tex`, `epub.yaml`, `epub.css`, `math.env`). |
 | `src/` | Source code for the C11 daemon, render script, Pandoc Lua filters, and Python math tools. |
@@ -97,6 +98,13 @@ make clean
 ```bash
 # Render a single file manually
 ./bin/sidoc-render original/example.md
+
+# Render a multi-chapter book manually (via book.yaml or the book directory)
+./bin/sidoc-render original/example-book/book.yaml
+
+# Print installed version
+./bin/sidocd --version
+./bin/sidoc-render --version
 
 # Render with custom directories (all arguments after the first are optional)
 ./bin/sidoc-render original/example.md ./original ./rendered ./config
@@ -836,16 +844,20 @@ automatic watching and scheduling.
 | `-j <N>` | `--jobs <N>` | `2` | Maximum concurrent render jobs (valid range: `1`–`32`). |
 | | `--debounce <ms>` | `300` | Debounce window in milliseconds before starting a render (valid range: `0`–`60000`). |
 | | `--no-initial` | *(off)* | Skip the initial scan of outdated files on startup. |
+| `-v` | `--version` | | Print version information (from `VERSION`) and exit. |
 | `-h` | `--help` | | Print usage information and exit. |
 
 ## Watching, Debouncing, and Job Queue Behavior
 
 - **Initial scan:** On startup (unless `--no-initial` is passed), `sidocd`
-  recursively scans `original/` and queues any `.md` file that is missing its
-  `.epub` or `.pdf` output, or whose modification time (`mtime`) is newer than
-  either output.
+  recursively scans `original/` and queues any standalone `.md` file or
+  `book.yaml` book that is missing its `.epub` or `.pdf` output, or whose
+  sources (including sidecar files, book assets, or global files in `config/`)
+  have a newer modification time (`mtime`) than either output.
 - **Dynamic subdirectories:** Creating new subdirectories inside `original/`
-  while the daemon is running automatically registers new `inotify` watches.
+  while the daemon is running automatically registers new `inotify` watches,
+  and removing a chapter file inside a book directory triggers an automatic
+  book rebuild.
 - **Ignored temporary files:** Editor swap and backup files are ignored
   automatically: names starting with `.` or `#`, or ending with `~`, `.swp`,
   `.tmp`, or `.part`.
@@ -949,6 +961,8 @@ The `:` character serves several distinct roles in Pandoc Markdown:
    table sets its caption.
 4. **Fenced Divs (`:::`):** Three or more colons open and close a named block
    for custom CSS or filters (e.g. `::: {.note}` ... `:::`).
+5. **YAML key–value pairs (`key: value`):** Used in YAML frontmatter, sidecar
+   files, `book.yaml`, and `config/*.yaml`.
 
 ### Links, Images, and Footnotes
 
@@ -964,6 +978,12 @@ Here is a longer footnote[^detail].
 [^detail]: The footnote body can live further down in the file and
     span multiple lines.
 ```
+
+> **Image paths (`--resource-path`):** Relative image paths are automatically
+> resolved against the document's directory (and in book mode, each chapter's
+> directory plus the book root) and the project root. Keeping images in an
+> `images/` folder next to your `.md` file or inside the book directory works
+> cleanly for both PDF and EPUB.
 
 ### Fenced Code Blocks with Syntax Highlighting
 
@@ -1121,18 +1141,26 @@ operators.
 make test
 ```
 
-The test suite in `tests/run_tests.sh` verifies four areas:
+The test suite in `tests/run_tests.sh` verifies five areas:
 
 1. Unit tests for `src/mathml2tex.py`.
 2. Direct rendering of `original/example.md` into both EPUB (checking embedded
    PNG math images, metadata, and absence of raw `<math>` tags) and PDF
    (`%PDF-` header).
 3. Per-file sidecar configuration and language override (`lang: en`).
-4. End-to-end test of the C11 daemon (`bin/sidocd -d`) covering live file
-   creation, automatic rendering, and clean shutdown via `SIGTERM`.
+4. Multi-chapter book rendering (`original/example-book/book.yaml`) verifying
+   TOC, section numbering, title page, nested subdirectory chapters, and PDF.
+5. End-to-end test of the C11 daemon (`bin/sidocd -d`) covering live file
+   creation, nested multi-chapter book watching, automatic rendering, and clean
+   shutdown via `SIGTERM`.
 
 ## Common Troubleshooting Steps
 
+- **Multi-chapter book is not combined:** Verify that the manifest is named
+  exactly `book.yaml` (lowercase) inside a subdirectory of `original/`. If you
+  specify `chapters:` in `book.yaml`, check that every relative path exists.
+  Use chapter-unique footnote labels (e.g. `[^ch1-1]`) or inline footnotes
+  (`^[Text]`) so footnote labels do not collide across chapters.
 - **Nothing happens when saving:** Verify that the file ends with `.md` (not
   e.g. `.txt` or `.md~`) and that the daemon is running. Inspect the log with
   `tail -f /tmp/sidocd.log`.

@@ -11,7 +11,8 @@ typedef enum {
 typedef enum {
     EVENT_MD_CHANGED = 0,
     EVENT_CONFIG_CHANGED = 1,
-    EVENT_DIR_ADDED = 2
+    EVENT_DIR_ADDED = 2,
+    EVENT_MD_REMOVED = 3
 } watch_event_kind_t;
 
 typedef void (*watch_event_cb)(watch_event_kind_t kind, const char *path, void *userdata);

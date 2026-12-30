@@ -84,7 +84,8 @@ static void remove_by_wd(watcher_t *w, int wd) {
 }
 
 static int add_single_watch(watcher_t *w, const char *dir_path, watch_kind_t kind) {
-    uint32_t mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE_SELF | IN_MOVE_SELF;
+    uint32_t mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE |
+                    IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF;
     int wd = inotify_add_watch(w->fd, dir_path, mask);
     if (wd < 0) {
         fprintf(stderr, "[sidocd] warning: inotify_add_watch('%s') failed: %s\n",
@@ -270,6 +271,17 @@ int watcher_process_events(watcher_t *w, watch_event_cb cb, void *userdata) {
                         } else {
                             cb(EVENT_DIR_ADDED, full_path, userdata);
                         }
+                    }
+                }
+                continue;
+            }
+
+            if (ev->mask & (IN_DELETE | IN_MOVED_FROM)) {
+                /* If a chapter file inside a book directory is removed/moved out,
+                 * let the callback decide whether a parent book.yaml should rebuild. */
+                if (entry->kind == WATCH_INPUT && has_suffix(ev->name, ".md")) {
+                    if (cb) {
+                        cb(EVENT_MD_REMOVED, full_path, userdata);
                     }
                 }
                 continue;

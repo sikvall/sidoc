@@ -3,6 +3,22 @@
 Alla väsentliga ändringar i projektet dokumenteras i denna fil.
 Formatet bygger på [Keep a Changelog](https://keepachangelog.com/sv/1.1.0/) och projektet följer [Semantisk versionshantering](https://semver.org/lang/sv/).
 
+## [0.2.1] - 2026-12-30
+
+Buggfixar i bakgrundsdemonen, bokparsern, byggsystemet och MathML-konverteraren samt genomgångna och kompletterade manualer.
+
+### Åtgärdat
+
+- **Inledande genomsökning för sidecars, bilder och `config/` (`src/sidocd.c`):** Vid uppstart jämför `scan_md_recursive` nu även modifieringstider (`mtime`) för sidecar-filer (`<fil>.yaml`, `<fil>.pdf.yaml`, `<fil>.epub.yaml`), bokbilder (`.png`, `.jpg`, `.jpeg`, `.svg`) samt globala filer i `config/` mot genererade utdatafiler.
+- **Borttagning av kapitelfiler i bokmappar (`src/watcher.h`, `src/watcher.c`, `src/sidocd.c`):** `inotify` bevakar nu även `IN_DELETE` och `IN_MOVED_FROM` så att borttagna kapitelfiler i en bokmapp automatiskt triggar omrendering av boken.
+- **Robustare `book.yaml`-parsning (`src/render.sh`, `src/sidocd.c`):** Stöd för inline-listor (`chapters: [a.md, b.md]`), korrekt kommentarhantering med citattecken samt automatisk borttagning av eventuell `.epub`/`.pdf`-ändelse i `output:`.
+- **Kompletterad MathML-pilmappning (`src/mathml2tex.py`):** Lade till Unicode-mappning för `\Leftarrow`, `\uparrow`, `\downarrow` och `\hookleftarrow`.
+- **Header- och versionsberoenden i `Makefile`:** `src/sidocd.o`, `src/watcher.o` och `src/queue.o` har nu explicita beroenden på `.h`-filer och `VERSION` så att `make` alltid kompilerar om vid versions- eller headerändringar.
+
+### Dokumentation
+
+- **Kompletterade manualer (`original/manual-se.md`, `original/manual-en.md`):** Uppdaterad sammanfattning (`abstract`), katalogöversikt med `original/example-book/`, `-v/--version`-flaggan i snabbstart och flaggtabell, bildsökvägar (`--resource-path`), YAML som kolon-användning, uppdaterad 5-stegsbeskrivning av testsviten samt felsökning för flerkapitelsböcker.
+
 ## [0.2.0] - 2026-12-30
 
 Stöd för flerkapitelsböcker (`book.yaml`), förbättrad EPUB-typografi (titelsida, kapitelnumrering och TOC) samt kraftigt utökade användarmanualer.

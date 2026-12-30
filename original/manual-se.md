@@ -15,12 +15,12 @@ keywords:
   - pdf
   - mathml
 abstract: |
-  Denna manual dokumenterar arkitektur, installation, daglig användning och
-  framför allt hur konfigurationer är uppbyggda och styrs i sidoc. Här
-  beskrivs konfigurationshierarkin i tre nivåer, alla globala filer i
-  config/, per-dokument-styrning via sidecar-filer och YAML-frontmatter,
-  matematikrenderingens miljövariabler samt styrning av bakgrundsdemonen
-  sidocd.
+  Denna manual dokumenterar arkitektur, installation, daglig användning,
+  konfiguration, flerkapitelsböcker (book.yaml), Markdown-syntax, inline-LaTeX
+  och matematikstöd i sidoc. Här beskrivs konfigurationshierarkin i tre nivåer,
+  alla globala filer i config/, en fullständig YAML-referens, per-dokument-
+  styrning via sidecar-filer och YAML-frontmatter, realtidsövervakning med
+  bakgrundsdemonen sidocd samt testning och felsökning.
 ---
 
 # Översikt
@@ -52,7 +52,7 @@ Systemet bygger på följande huvudkomponenter:
 
 | Katalog / Fil | Syfte |
 |---------------|-------|
-| `original/` | Markdown-källfiler (`.md`) samt valfria per-fil sidecar-konfigurationer (`.yaml`, `.pdf.yaml`, `.epub.yaml`). |
+| `original/` | Markdown-källfiler (`.md`), valfria sidecar-konfigurationer (`.yaml`, `.pdf.yaml`, `.epub.yaml`) samt flerkapitelsböcker i underkataloger med `book.yaml` (t.ex. `original/example-book/`). |
 | `rendered/` | Genererade `.epub`- och `.pdf`-filer med samma relativa sökväg som i `original/`. |
 | `config/` | Globala konfigurationsfiler (`metadata.yaml`, `pdf.yaml`, `header.tex`, `epub.yaml`, `epub.css`, `math.env`). |
 | `src/` | Källkod för C11-demonen, render-skript, Pandoc Lua-filter och Python-verktyg för matematik. |
@@ -94,6 +94,13 @@ make clean
 ```bash
 # Rendera en enskild fil manuellt
 ./bin/sidoc-render original/example.md
+
+# Rendera en flerkapitelsbok manuellt (via book.yaml eller bokmappen)
+./bin/sidoc-render original/example-book/book.yaml
+
+# Visa installerad version
+./bin/sidocd --version
+./bin/sidoc-render --version
 
 # Rendera med egna kataloger (alla argument utom det första är valfria)
 ./bin/sidoc-render original/example.md ./original ./rendered ./config
@@ -827,16 +834,20 @@ automatiska övervakningen.
 | `-j <N>` | `--jobs <N>` | `2` | Maximalt antal parallella render-processer (giltigt intervall: `1`–`32`). |
 | | `--debounce <ms>` | `300` | Debounce-fönster i millisekunder före start av rendering (giltigt intervall: `0`–`60000`). |
 | | `--no-initial` | *(av)* | Hoppa över den inledande genomsökningen av ouppdaterade filer vid uppstart. |
+| `-v` | `--version` | | Visar version (från `VERSION`) och avslutar. |
 | `-h` | `--help` | | Visar hjälptext och avslutar. |
 
 ## Hur övervakning, debounce och jobbkön fungerar
 
 - **Inledande genomsökning:** Vid start (om inte `--no-initial` angetts) går
-  `sidocd` rekursivt igenom `original/` och köar varje `.md`-fil som saknar
-  motsvarande `.epub` eller `.pdf`, eller där `.md`-filen har nyare
-  modifieringstid (`mtime`) än någon av utdatafilerna.
+  `sidocd` rekursivt igenom `original/` och köar varje fristående `.md`-fil och
+  varje `book.yaml`-bok som saknar motsvarande `.epub` eller `.pdf`, eller där
+  källfilerna (inklusive sidecar-filer, bokresurser eller globala filer i
+  `config/`) har nyare modifieringstid (`mtime`) än utdatafilerna.
 - **Dynamiska underkataloger:** Skapar du nya underkataloger i `original/`
-  medan demonen körs läggs nya `inotify`-bevakningar till automatiskt.
+  medan demonen körs läggs nya `inotify`-bevakningar till automatiskt, och
+  borttagning av en kapitelfil i en bokmapp triggar automatisk omrendering av
+  boken.
 - **Ignorerade temporärfiler:** Demonen ignorerar automatiskt redigerarnas
   temporär- och säkerhetskopiefiler: filer som börjar med `.` eller `#`, samt
   filer som slutar med `~`, `.swp`, `.tmp` eller `.part`.
@@ -938,6 +949,8 @@ Tecknet `:` har flera viktiga roller i Pandoc Markdown:
    över) en tabell blir tabellens rubrik.
 4. **Fenced Divs (`:::`):** Tre eller fler kolon skapar namngivna block för
    egen CSS eller filter (t.ex. `::: {.obs}` ... `:::`).
+5. **YAML-nyckel–värde (`nyckel: värde`):** Används i YAML-frontmatter,
+   sidecar-filer, `book.yaml` och `config/*.yaml`.
 
 ### Länkar, bilder och fotnoter
 
@@ -953,6 +966,11 @@ Här finns en längre fotnot[^detalj].
 [^detalj]: Förklaringen kan ligga längre ner i dokumentet och
     sträcka sig över flera rader.
 ```
+
+> **Bildsökvägar (`--resource-path`):** Relativa bildsökvägar löses automatiskt
+> i ordning mot dokumentets egen mapp (och i bokläge även kapitlets mapp samt
+> bokens rotmapp) och projektroten. Lägg därför gärna bilder i en undermapp
+> `bilder/` bredvid `.md`-filen eller i bokmappen.
 
 ### Kodblock med syntaxmarkering
 
@@ -1110,18 +1128,27 @@ för grekiska bokstäver och matematiska operatorer.
 make test
 ```
 
-Testsviten i `tests/run_tests.sh` verifierar fyra delar:
+Testsviten i `tests/run_tests.sh` verifierar fem delar:
 
 1. Enhetstester för `src/mathml2tex.py`.
 2. Direkt rendering av `original/example.md` till både EPUB (inklusive kontroll
    av inbäddade PNG-bilder, metadata och att inga råa `<math>`-taggar finns
    kvar) och PDF (`%PDF-`-huvud).
 3. Sidecar-konfiguration och språkbyte (`lang: en`).
-4. Fullständigt end-to-end-test av C11-demonen `bin/sidocd -d` med automatisk
-   filskapning, rendering och ren nedstängning via `SIGTERM`.
+4. Flerkapitelsbok (`original/example-book/book.yaml`) med verifiering av TOC,
+   kapitelnumrering, titelsida, underkatalogkapitel och PDF.
+5. Fullständigt end-to-end-test av C11-demonen `bin/sidocd -d` med automatisk
+   rendering av både enskilda filer och flerkapitelsböcker i nästlade
+   underkataloger samt ren nedstängning via `SIGTERM`.
 
 ## Vanliga felsökningssteg
 
+- **Flerkapitelsbok renderas inte som en bok:** Kontrollera att filen heter
+  exakt `book.yaml` (små bokstäver) och ligger i bokens underkatalog under
+  `original/`. Om du anger `chapters:` i `book.yaml`, kontrollera att alla
+  relativa filsökvägar finns. Använd unika fotnotsnamn per kapitel (t.ex.
+  `[^kap1-1]`) eller inline-fotnoter (`^[Text]`) så att fotnoter inte krockar
+  mellan kapitel.
 - **Inget händer när jag sparar:** Kontrollera att filen har filändelsen `.md`
   (inte t.ex. `.txt` eller `.md~`) och att demonen verkligen körs. Läs loggen
   med `tail -f /tmp/sidocd.log`.

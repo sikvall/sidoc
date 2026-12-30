@@ -90,8 +90,20 @@ output_name = ""
 chapters = []
 in_chapters = False
 
+def strip_comment(val: str) -> str:
+    in_single = False
+    in_double = False
+    for i, ch in enumerate(val):
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            return val[:i].strip()
+    return val.strip()
+
 def unquote(val: str) -> str:
-    val = val.strip()
+    val = strip_comment(val)
     if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
         return val[1:-1]
     return val
@@ -101,15 +113,28 @@ for raw_line in yaml_path.read_text(encoding="utf-8").splitlines():
     if not stripped or stripped.startswith("#"):
         continue
     if in_chapters:
-        m_item = re.match(r"^\s*-\s+(.+?)\s*(?:#.*)?$", raw_line)
+        m_item = re.match(r"^\s*-\s+(.+)$", raw_line)
         if m_item:
-            chapters.append(unquote(m_item.group(1)))
+            item = unquote(m_item.group(1))
+            if item:
+                chapters.append(item)
             continue
         if not raw_line[0].isspace():
             in_chapters = False
-    m_out = re.match(r"^output\s*:\s*(.+?)\s*(?:#.*)?$", raw_line)
+    m_out = re.match(r"^output\s*:\s*(.+)$", raw_line)
     if m_out:
-        output_name = unquote(m_out.group(1))
+        out_val = unquote(m_out.group(1))
+        for ext in (".epub", ".pdf"):
+            if out_val.endswith(ext):
+                out_val = out_val[: -len(ext)]
+        output_name = out_val
+        continue
+    m_ch_inline = re.match(r"^chapters\s*:\s*\[(.*)\]\s*(?:#.*)?$", raw_line)
+    if m_ch_inline:
+        for part in m_ch_inline.group(1).split(","):
+            item = unquote(part)
+            if item:
+                chapters.append(item)
         continue
     if re.match(r"^chapters\s*:\s*(?:#.*)?$", raw_line):
         in_chapters = True
