@@ -159,7 +159,109 @@ else
   fail "rendered/example-book.pdf is not a valid PDF"
 fi
 
-echo "=== 5. End-to-end C11 daemon test (bin/sidocd -d, files + book subdir) ==="
+echo "=== 5. Selectable formats, .err error log, and Graphviz diagrams ==="
+TMP_FMT_MD="original/_test_pdf_only.md"
+TMP_ERR_MD="original/_test_err_log.md"
+TMP_DIAG_MD="original/_test_diagram.md"
+
+cleanup_extra() {
+  rm -f "$TMP_FMT_MD" "rendered/_test_pdf_only.pdf" "rendered/_test_pdf_only.epub" "rendered/_test_pdf_only.err" \
+        "$TMP_ERR_MD" "rendered/_test_err_log.pdf" "rendered/_test_err_log.epub" "rendered/_test_err_log.err" \
+        "$TMP_DIAG_MD" "rendered/_test_diagram.pdf" "rendered/_test_diagram.epub" "rendered/_test_diagram.err"
+}
+trap cleanup_extra EXIT
+
+# 5a. formats: [pdf] skips EPUB and renders only PDF
+cat > "$TMP_FMT_MD" <<'MD'
+---
+title: "PDF Only Test"
+formats: [pdf]
+---
+
+# Bara PDF
+
+Detta dokument ska bara bli PDF.
+MD
+rm -f rendered/_test_pdf_only.epub rendered/_test_pdf_only.pdf
+./bin/sidoc-render "$TMP_FMT_MD"
+if [[ -s rendered/_test_pdf_only.pdf && ! -e rendered/_test_pdf_only.epub ]]; then
+  ok "Selectable formats: [pdf] generated only PDF and skipped EPUB"
+else
+  fail "Selectable formats: [pdf] did not behave as expected"
+fi
+
+# 5b. .err file created on render error and removed on subsequent success
+cat > "$TMP_ERR_MD" <<'MD'
+---
+title: "Error Log Test"
+formats: [pdf]
+---
+
+# Trasig LaTeX
+
+\detta_kommando_finns_inte_i_latex
+MD
+if ./bin/sidoc-render "$TMP_ERR_MD" 2>/dev/null; then
+  fail "Expected broken LaTeX document to fail"
+else
+  if [[ -s rendered/_test_err_log.err ]]; then
+    ok "Error log rendered/_test_err_log.err created on render failure"
+  else
+    fail "Expected non-empty rendered/_test_err_log.err on failure"
+  fi
+fi
+
+# Fix the file and re-render -> .err should be removed automatically
+cat > "$TMP_ERR_MD" <<'MD'
+---
+title: "Error Log Test"
+formats: [pdf]
+---
+
+# Fixad LaTeX
+
+Nu fungerar dokumentet igen.
+MD
+./bin/sidoc-render "$TMP_ERR_MD"
+if [[ -s rendered/_test_err_log.pdf && ! -e rendered/_test_err_log.err ]]; then
+  ok "Error log rendered/_test_err_log.err automatically removed after successful render"
+else
+  fail "Error log was not removed after successful render"
+fi
+
+# 5c. Graphviz dot diagram rendered into both EPUB (PNG) and PDF (vector PDF)
+cat > "$TMP_DIAG_MD" <<'MD'
+---
+title: "Diagram Test"
+---
+
+# Arkitektur
+
+```dot {caption="Pipeline"}
+digraph G {
+  rankdir=LR;
+  Markdown -> Pandoc -> Output;
+}
+```
+MD
+./bin/sidoc-render "$TMP_DIAG_MD"
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("rendered/_test_diagram.epub", "r") as zf:
+    pngs = [n for n in zf.namelist() if n.endswith(".png")]
+    assert len(pngs) >= 1, f"Expected rendered diagram PNG in EPUB, found {pngs}"
+    xhtmls = [n for n in zf.namelist() if n.endswith(".xhtml") and "nav" not in n]
+    combined = "\n".join(zf.read(n).decode("utf-8") for n in xhtmls)
+    assert "diagram" in combined, "Expected diagram class in EPUB XHTML"
+PY
+if head -c 5 rendered/_test_diagram.pdf | grep -q "%PDF-"; then
+  ok "Graphviz dot diagram rendered into both EPUB (PNG) and PDF (vector)"
+else
+  fail "Diagram PDF generation failed"
+fi
+cleanup_extra
+
+echo "=== 6. End-to-end C11 daemon test (bin/sidocd -d, files + book subdir) ==="
 PIDFILE="/tmp/sidocd-test-$$.pid"
 LOGFILE="/tmp/sidocd-test-$$.log"
 DAEMON_MD="original/_test_daemon_live.md"

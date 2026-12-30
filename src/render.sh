@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sidoc-render: Render a Markdown file or a multi-chapter book (book.yaml)
-# from original/ into EPUB and PDF in rendered/.
+# from original/ into EPUB and/or PDF in rendered/.
 # Usage: sidoc-render <input.md | book.yaml | book_dir> [original_dir] [rendered_dir] [config_dir]
 
 set -euo pipefail
@@ -55,7 +55,7 @@ elif [[ -f "$RAW_INPUT" ]]; then
   done
 fi
 
-# Load optional math rendering settings
+# Load optional math/diagram rendering settings
 if [[ -f "$CONFIG_DIR/math.env" ]]; then
   set -a
   # shellcheck disable=SC1090
@@ -65,11 +65,33 @@ fi
 
 export SIDOC_SRC_DIR="$SRC_DIR"
 export SIDOC_MATH_CACHE="${SIDOC_MATH_CACHE:-$PROJECT_ROOT/.cache/math}"
-mkdir -p "$SIDOC_MATH_CACHE"
+export SIDOC_DIAGRAM_CACHE="${SIDOC_DIAGRAM_CACHE:-$PROJECT_ROOT/.cache/diagrams}"
+mkdir -p "$SIDOC_MATH_CACHE" "$SIDOC_DIAGRAM_CACHE"
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sidoc-render.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+ERR_LOG="$TMP_DIR/errors.log"
+STEP_ERR="$TMP_DIR/step.err"
+
+write_err_and_exit() {
+  local err_file="$1"
+  local msg="$2"
+  echo "$msg" >&2
+  if [[ -n "$err_file" ]]; then
+    mkdir -p "$(dirname "$err_file")"
+    {
+      echo "=== sidoc-render error ($(date '+%Y-%m-%d %H:%M:%S')) ==="
+      echo "$msg"
+    } > "$err_file"
+  fi
+  exit 1
+}
 
 INPUT_FILES=()
 EXTRA_RESOURCE_PATHS=()
 PANDOC_EXTRA_ARGS=()
+FRONTMATTER_FILE=""
 
 if [[ -n "$BOOK_YAML" ]]; then
   # --- Multi-chapter book mode (book.yaml) ---
@@ -77,6 +99,17 @@ if [[ -n "$BOOK_YAML" ]]; then
   SIDECAR_COMMON="$BOOK_YAML"
   SIDECAR_PDF="$BOOK_DIR/book.pdf.yaml"
   SIDECAR_EPUB="$BOOK_DIR/book.epub.yaml"
+
+  # Compute preliminary output stem for error logging
+  case "$BOOK_DIR" in
+    "$ORIGINAL_DIR"/*)
+      REL_BOOK_DIR="${BOOK_DIR#"$ORIGINAL_DIR"/}"
+      ;;
+    *)
+      REL_BOOK_DIR="$(basename "$BOOK_DIR")"
+      ;;
+  esac
+  OUT_ERR="$RENDERED_DIR/${REL_BOOK_DIR}.err"
 
   # Parse optional `output:` and `chapters:` from book.yaml via Python 3 (stdlib only)
   BOOK_INFO="$(python3 - "$BOOK_YAML" "$BOOK_DIR" <<'PY'
@@ -168,29 +201,13 @@ PY
         [[ -z "$val" ]] && continue
         ch_path="$BOOK_DIR/$val"
         if [[ ! -f "$ch_path" ]]; then
-          echo "[sidoc-render] Error: chapter file not found: $ch_path (from $BOOK_YAML)" >&2
-          exit 1
+          write_err_and_exit "$OUT_ERR" "[sidoc-render] Error: chapter file not found: $ch_path (from $BOOK_YAML)"
         fi
         INPUT_FILES+=("$ch_path")
         EXTRA_RESOURCE_PATHS+=("$(dirname "$ch_path")")
         ;;
     esac
   done <<< "$BOOK_INFO"
-
-  if [[ ${#INPUT_FILES[@]} -eq 0 ]]; then
-    echo "[sidoc-render] Error: no Markdown chapter files found for $BOOK_YAML" >&2
-    exit 1
-  fi
-
-  # Compute output stem relative to ORIGINAL_DIR
-  case "$BOOK_DIR" in
-    "$ORIGINAL_DIR"/*)
-      REL_BOOK_DIR="${BOOK_DIR#"$ORIGINAL_DIR"/}"
-      ;;
-    *)
-      REL_BOOK_DIR="$(basename "$BOOK_DIR")"
-      ;;
-  esac
 
   if [[ -n "$CUSTOM_OUTPUT" ]]; then
     REL_PARENT="$(dirname "$REL_BOOK_DIR")"
@@ -202,6 +219,12 @@ PY
   else
     REL_STEM="$REL_BOOK_DIR"
   fi
+  OUT_ERR="$RENDERED_DIR/${REL_STEM}.err"
+
+  if [[ ${#INPUT_FILES[@]} -eq 0 ]]; then
+    write_err_and_exit "$OUT_ERR" "[sidoc-render] Error: no Markdown chapter files found for $BOOK_YAML"
+  fi
+
   REL_LABEL="${REL_BOOK_DIR}/book.yaml (${#INPUT_FILES[@]} chapters)"
   EXTRA_RESOURCE_PATHS+=("$BOOK_DIR")
 else
@@ -225,6 +248,7 @@ else
   REL_LABEL="$REL_PATH"
   INPUT_FILES+=("$INPUT_MD")
   EXTRA_RESOURCE_PATHS+=("$(dirname "$INPUT_MD")")
+  FRONTMATTER_FILE="$INPUT_MD"
 
   INPUT_STEM="${INPUT_MD%.md}"
   SIDECAR_COMMON="${INPUT_STEM}.yaml"
@@ -234,22 +258,127 @@ fi
 
 OUT_EPUB="$RENDERED_DIR/${REL_STEM}.epub"
 OUT_PDF="$RENDERED_DIR/${REL_STEM}.pdf"
+OUT_ERR="$RENDERED_DIR/${REL_STEM}.err"
 OUT_DIR="$(dirname "$OUT_EPUB")"
 mkdir -p "$OUT_DIR"
+
+# Resolve selectable output formats (`formats:` in frontmatter > sidecar/book.yaml > config/metadata.yaml)
+# Default when unset: both epub and pdf.
+FORMAT_RESULT="$(python3 - "$CONFIG_DIR/metadata.yaml" "$SIDECAR_COMMON" "$FRONTMATTER_FILE" <<'PY'
+import re, sys
+from pathlib import Path
+
+def strip_comment(val: str) -> str:
+    in_s = in_d = False
+    for i, ch in enumerate(val):
+        if ch == "'" and not in_d:
+            in_s = not in_s
+        elif ch == '"' and not in_s:
+            in_d = not in_d
+        elif ch == "#" and not in_s and not in_d:
+            return val[:i].strip()
+    return val.strip()
+
+def unquote(val: str) -> str:
+    val = strip_comment(val)
+    if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+        return val[1:-1]
+    return val
+
+def extract_yaml_lines(path_str: str, is_markdown: bool):
+    if not path_str:
+        return None
+    p = Path(path_str)
+    if not p.is_file():
+        return None
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not is_markdown:
+        return lines
+    # Extract leading YAML frontmatter block between --- and --- / ...
+    if not lines or lines[0].strip() != "---":
+        return None
+    fm = []
+    for line in lines[1:]:
+        s = line.strip()
+        if s in ("---", "..."):
+            return fm
+        fm.append(line)
+    return None
+
+def parse_formats(lines):
+    if not lines:
+        return None
+    found = None
+    in_list = False
+    for raw in lines:
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        if in_list:
+            m = re.match(r"^\s*-\s+(.+)$", raw)
+            if m:
+                item = unquote(m.group(1)).lower()
+                if item:
+                    found.append(item)
+                continue
+            if not raw[0].isspace():
+                in_list = False
+        m_inline = re.match(r"^formats\s*:\s*\[(.*)\]\s*(?:#.*)?$", raw)
+        if m_inline:
+            found = [unquote(x).lower() for x in m_inline.group(1).split(",") if unquote(x)]
+            continue
+        m_block = re.match(r"^formats\s*:\s*(?:#.*)?$", raw)
+        if m_block:
+            found = []
+            in_list = True
+            continue
+        m_scalar = re.match(r"^formats\s*:\s*(.+)$", raw)
+        if m_scalar:
+            val = unquote(m_scalar.group(1)).lower()
+            found = [val] if val else []
+            continue
+    return found
+
+chosen = None
+for path_str, is_md in ((sys.argv[1], False), (sys.argv[2], False), (sys.argv[3], True)):
+    res = parse_formats(extract_yaml_lines(path_str, is_md))
+    if res is not None:
+        chosen = res
+
+if chosen is None:
+    chosen = ["epub", "pdf"]
+
+valid = {"epub", "pdf"}
+invalid = [f for f in chosen if f not in valid]
+if invalid:
+    print("INVALID\t" + ",".join(invalid))
+elif not chosen:
+    print("INVALID\t(empty)")
+else:
+    print("OK\t" + ",".join(dict.fromkeys(chosen)))
+PY
+)"
+
+IFS=$'\t' read -r FMT_STATUS FMT_LIST <<< "$FORMAT_RESULT"
+if [[ "$FMT_STATUS" != "OK" ]]; then
+  write_err_and_exit "$OUT_ERR" "[sidoc-render] Error: invalid 'formats' setting ($FMT_LIST). Allowed values: epub, pdf."
+fi
+
+WANT_EPUB=0
+WANT_PDF=0
+[[ ",$FMT_LIST," == *",epub,"* ]] && WANT_EPUB=1
+[[ ",$FMT_LIST," == *",pdf,"* ]] && WANT_PDF=1
 
 # Deduplicate resource paths
 RESOURCE_PATH=""
 declare -A SEEN_RP=()
-for rp in "${EXTRA_RESOURCE_PATHS[@]}" "$PROJECT_ROOT"; do
+for rp in "${EXTRA_RESOURCE_PATHS[@]}" "$PROJECT_ROOT" "$SIDOC_DIAGRAM_CACHE"; do
   if [[ -n "$rp" && -z "${SEEN_RP[$rp]:-}" ]]; then
     SEEN_RP["$rp"]=1
     RESOURCE_PATH="${RESOURCE_PATH:+${RESOURCE_PATH}:}$rp"
   fi
 done
 EPUB_RESOURCE_PATH="${RESOURCE_PATH}:${SIDOC_MATH_CACHE}"
-
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sidoc-render.XXXXXX")"
-trap 'rm -rf "$TMP_DIR"' EXIT
 
 TMP_EPUB="$TMP_DIR/output.epub"
 TMP_PDF="$TMP_DIR/output.pdf"
@@ -260,59 +389,92 @@ cd "$PROJECT_ROOT"
 status=0
 
 # --- 1. Render EPUB ---
-EPUB_ARGS=(
-  --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
-  --lua-filter="$SRC_DIR/math_to_img.lua"
-  --resource-path="$EPUB_RESOURCE_PATH"
-  "${PANDOC_EXTRA_ARGS[@]}"
-)
-if [[ -f "$CONFIG_DIR/epub.yaml" ]]; then
-  EPUB_ARGS+=(--defaults="$CONFIG_DIR/epub.yaml")
-fi
-if [[ -f "$SIDECAR_EPUB" ]]; then
-  EPUB_ARGS+=(--defaults="$SIDECAR_EPUB")
-fi
-if [[ -f "$CONFIG_DIR/metadata.yaml" ]]; then
-  EPUB_ARGS+=(--metadata-file="$CONFIG_DIR/metadata.yaml")
-fi
-if [[ -f "$SIDECAR_COMMON" ]]; then
-  EPUB_ARGS+=(--metadata-file="$SIDECAR_COMMON")
-fi
+if [[ "$WANT_EPUB" -eq 1 ]]; then
+  EPUB_ARGS=(
+    --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
+    --lua-filter="$SRC_DIR/diagram_to_img.lua"
+    --lua-filter="$SRC_DIR/math_to_img.lua"
+    --resource-path="$EPUB_RESOURCE_PATH"
+    "${PANDOC_EXTRA_ARGS[@]}"
+  )
+  if [[ -f "$CONFIG_DIR/epub.yaml" ]]; then
+    EPUB_ARGS+=(--defaults="$CONFIG_DIR/epub.yaml")
+  fi
+  if [[ -f "$SIDECAR_EPUB" ]]; then
+    EPUB_ARGS+=(--defaults="$SIDECAR_EPUB")
+  fi
+  if [[ -f "$CONFIG_DIR/metadata.yaml" ]]; then
+    EPUB_ARGS+=(--metadata-file="$CONFIG_DIR/metadata.yaml")
+  fi
+  if [[ -f "$SIDECAR_COMMON" ]]; then
+    EPUB_ARGS+=(--metadata-file="$SIDECAR_COMMON")
+  fi
 
-echo "[sidoc-render] EPUB: $REL_LABEL -> ${REL_STEM}.epub"
-if pandoc "${EPUB_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_EPUB"; then
-  mv -f "$TMP_EPUB" "$OUT_EPUB"
-else
-  echo "[sidoc-render] ERROR: EPUB rendering failed for $REL_LABEL" >&2
-  status=1
+  echo "[sidoc-render] EPUB: $REL_LABEL -> ${REL_STEM}.epub"
+  : > "$STEP_ERR"
+  if pandoc "${EPUB_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_EPUB" 2>"$STEP_ERR"; then
+    if [[ -s "$STEP_ERR" ]]; then
+      cat "$STEP_ERR" >&2
+    fi
+    mv -f "$TMP_EPUB" "$OUT_EPUB"
+  else
+    echo "[sidoc-render] ERROR: EPUB rendering failed for $REL_LABEL" >&2
+    cat "$STEP_ERR" >&2
+    {
+      echo "=== EPUB rendering failed: $REL_LABEL ($(date '+%Y-%m-%d %H:%M:%S')) ==="
+      cat "$STEP_ERR"
+      echo ""
+    } >> "$ERR_LOG"
+    status=1
+  fi
 fi
 
 # --- 2. Render PDF ---
-PDF_ARGS=(
-  --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
-  --lua-filter="$SRC_DIR/mathml_to_tex.lua"
-  --resource-path="$RESOURCE_PATH"
-  "${PANDOC_EXTRA_ARGS[@]}"
-)
-if [[ -f "$CONFIG_DIR/pdf.yaml" ]]; then
-  PDF_ARGS+=(--defaults="$CONFIG_DIR/pdf.yaml")
-fi
-if [[ -f "$SIDECAR_PDF" ]]; then
-  PDF_ARGS+=(--defaults="$SIDECAR_PDF")
-fi
-if [[ -f "$CONFIG_DIR/metadata.yaml" ]]; then
-  PDF_ARGS+=(--metadata-file="$CONFIG_DIR/metadata.yaml")
-fi
-if [[ -f "$SIDECAR_COMMON" ]]; then
-  PDF_ARGS+=(--metadata-file="$SIDECAR_COMMON")
+if [[ "$WANT_PDF" -eq 1 ]]; then
+  PDF_ARGS=(
+    --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
+    --lua-filter="$SRC_DIR/diagram_to_img.lua"
+    --lua-filter="$SRC_DIR/mathml_to_tex.lua"
+    --resource-path="$RESOURCE_PATH"
+    "${PANDOC_EXTRA_ARGS[@]}"
+  )
+  if [[ -f "$CONFIG_DIR/pdf.yaml" ]]; then
+    PDF_ARGS+=(--defaults="$CONFIG_DIR/pdf.yaml")
+  fi
+  if [[ -f "$SIDECAR_PDF" ]]; then
+    PDF_ARGS+=(--defaults="$SIDECAR_PDF")
+  fi
+  if [[ -f "$CONFIG_DIR/metadata.yaml" ]]; then
+    PDF_ARGS+=(--metadata-file="$CONFIG_DIR/metadata.yaml")
+  fi
+  if [[ -f "$SIDECAR_COMMON" ]]; then
+    PDF_ARGS+=(--metadata-file="$SIDECAR_COMMON")
+  fi
+
+  echo "[sidoc-render] PDF:  $REL_LABEL -> ${REL_STEM}.pdf"
+  : > "$STEP_ERR"
+  if pandoc "${PDF_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_PDF" 2>"$STEP_ERR"; then
+    if [[ -s "$STEP_ERR" ]]; then
+      cat "$STEP_ERR" >&2
+    fi
+    mv -f "$TMP_PDF" "$OUT_PDF"
+  else
+    echo "[sidoc-render] ERROR: PDF rendering failed for $REL_LABEL" >&2
+    cat "$STEP_ERR" >&2
+    {
+      echo "=== PDF rendering failed: $REL_LABEL ($(date '+%Y-%m-%d %H:%M:%S')) ==="
+      cat "$STEP_ERR"
+      echo ""
+    } >> "$ERR_LOG"
+    status=1
+  fi
 fi
 
-echo "[sidoc-render] PDF:  $REL_LABEL -> ${REL_STEM}.pdf"
-if pandoc "${PDF_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_PDF"; then
-  mv -f "$TMP_PDF" "$OUT_PDF"
+# Manage <name>.err error log in rendered/
+if [[ "$status" -eq 0 ]]; then
+  rm -f "$OUT_ERR"
 else
-  echo "[sidoc-render] ERROR: PDF rendering failed for $REL_LABEL" >&2
-  status=1
+  mv -f "$ERR_LOG" "$OUT_ERR"
 fi
 
 exit "$status"

@@ -468,6 +468,7 @@ placeras.
 
 | Nyckel | Format | Exempel / Standard | Beskrivning |
 |--------|--------|--------------------|-------------|
+| `formats` | Båda | `[epub, pdf]` *(standard)* | Styr vilka format som byggs: `[pdf]`, `[epub]`, `[epub, pdf]` eller enskild sträng (`pdf`/`epub`). Kan sättas i frontmatter, sidecar/`book.yaml` eller globalt i `config/metadata.yaml`. |
 | `title` | Båda | `"Projektrapport"` | Dokumentets huvudtitel. |
 | `subtitle` | Båda | `"Årsanalys"` | Undertitel på titelsidan och i metadata. |
 | `author` | Båda | `["Anna Andersson"]` | Författare (enskild sträng eller lista). |
@@ -666,7 +667,21 @@ classoption:
 > liggande A4 med två kolumner). Inställningen påverkar enbart PDF; EPUB
 > anpassar sig automatiskt efter skärmens och e-boksläsarens kolumnval.
 
-### Recept 5: Justera matematikstorleken i EPUB
+### Recept 5: Bygg bara PDF eller bara EPUB (`formats`)
+
+Om ett dokument eller en bok bara ska renderas till ett av formaten anger du
+`formats` i YAML-frontmatter, `<fil>.yaml`, `book.yaml` eller globalt i
+`config/metadata.yaml`:
+
+```yaml
+formats:
+  - pdf
+```
+
+(Eller kortform: `formats: [pdf]` / `formats: epub`.) Både `sidoc-render` och
+`sidocd` hoppar då över det andra formatet.
+
+### Recept 6: Justera matematikstorleken i EPUB
 
 Öppna `config/math.env` och ändra `MATH_CSS_SCALE` (till exempel från `0.45`
 till `0.40` för något mindre formler, eller `0.50` för större). Om `sidocd`
@@ -1120,6 +1135,117 @@ för grekiska bokstäver och matematiska operatorer.
 
 ---
 
+# Diagramstöd (Graphviz, Mermaid och PlantUML)
+
+`sidoc` har inbyggt stöd för textbaserade diagram direkt i Markdown via
+Pandoc-filtret `src/diagram_to_img.lua` och hjälpskriptet
+`src/render_diagram.py`.
+
+## Hur diagramrenderingen fungerar
+
+När du skriver ett fenced code block med en diagramklass (t.ex. `dot` eller
+`mermaid`) omvandlar `sidoc` blocket automatiskt:
+
+- **I PDF (XeLaTeX):** Diagrammet renderas till **vektor-PDF** för knivskarp
+  typografi och linjer i valfri zoomnivå.
+- **I EPUB 3:** Diagrammet renderas till högupplöst **PNG** (standard 300 DPI,
+  kan styras med `DIAGRAM_DPI` i `config/math.env`) och deduplikerat i
+  EPUB-arkivet.
+- **SHA-256-cache:** Alla renderade diagram cachas i `.cache/diagrams/` (kan
+  flyttas med `SIDOC_DIAGRAM_CACHE`). Oförändrade diagram renderas inte om.
+- **Attribut på kodblocket:** Du kan ange `caption`, `width` och `height`
+  direkt på blocket, t.ex. ```` ```{.dot caption="Arkitektur" width="80%"} ````.
+
+## Graphviz (`dot`, `graphviz`, `neato`, `fdp`, `circo`, `twopi`)
+
+**Graphviz** är ett snabbt, helt lokalt C-verktyg utan webbläsarberoende som
+lämpar sig utmärkt för arkitekturskisser, flödesscheman, beroendeträd och
+nätverksgrafer.
+
+| Kodblocksklass | Layoutmotor | Bäst lämpad för |
+|----------------|-------------|-----------------|
+| `dot` / `graphviz` | `dot` | Riktade grafer, hierarkier och flödesscheman |
+| `neato` | `neato` | Oriktade nätverksgrafer (fjädermodell) |
+| `fdp` | `fdp` | Större oriktade grafer och kluster |
+| `circo` | `circo` | Cirkulära och cykliska strukturer |
+| `twopi` | `twopi` | Radiella trädstrukturer |
+
+### Exempel med Graphviz
+
+````markdown
+```{.dot caption="Byggflöde i sidoc" width="85%"}
+digraph G {
+  rankdir=LR;
+  node [shape=box, style=rounded];
+  Markdown -> Pandoc;
+  Pandoc -> EPUB;
+  Pandoc -> PDF;
+}
+```
+````
+
+Så här renderas diagrammet ovan skarpt i både PDF och EPUB:
+
+```{.dot caption="Byggflöde i sidoc" width="85%"}
+digraph G {
+  rankdir=LR;
+  node [shape=box, style=rounded];
+  Markdown -> Pandoc;
+  Pandoc -> EPUB;
+  Pandoc -> PDF;
+}
+```
+
+## Mermaid (`mermaid`)
+
+**Mermaid** är ett populärt textbaserat diagramspråk med mycket kompakt syntax
+för bland annat flödesscheman (`flowchart`), sekvensdiagram
+(`sequenceDiagram`), tillståndsdiagram (`stateDiagram-v2`), klassdiagram
+(`classDiagram`) och ER-diagram (`erDiagram`).
+
+### Så fungerar Mermaid lokalt
+
+Eftersom Mermaid använder webbläsarens SVG/CSS-motor för textmätning och
+layout krävs CLI-verktyget **`mmdc`** (`@mermaid-js/mermaid-cli`), som kör en
+headless Chromium i bakgrunden och exporterar transparent PNG eller vektor-PDF:
+
+```bash
+# Installera Mermaid CLI globalt (kräver Node.js / npm)
+npm install -g @mermaid-js/mermaid-cli
+```
+
+Så snart `mmdc` finns i `PATH` aktiveras ```` ```mermaid ```` automatiskt i
+`sidoc` – och tack vare `.cache/diagrams/` körs `mmdc` bara när ett diagram
+faktiskt ändras. Om `mmdc` saknas på systemet skrivs ett tydligt felmeddelande
+till `rendered/<namn>.err`.
+
+### Exempel med Mermaid
+
+````markdown
+```{.mermaid caption="Sekvensflöde i sidocd" width="80%"}
+sequenceDiagram
+  Editor->>sidocd: Sparar fil (.md / book.yaml)
+  sidocd->>sidoc-render: Startar jobb efter debounce
+  sidoc-render->>rendered: Skriver EPUB och PDF atomiskt
+```
+````
+
+## PlantUML (`plantuml`)
+
+Om `plantuml` finns installerat i `PATH` stöder `sidoc` även ```` ```plantuml ````-block
+på samma sätt (vektor-PDF i PDF och PNG i EPUB, cachat i `.cache/diagrams/`).
+
+## Jämförelse: Graphviz kontra Mermaid
+
+| Egenskap | Graphviz (`dot`) | Mermaid (`mermaid`) |
+|----------|------------------|---------------------|
+| Externt verktyg | `dot` (Graphviz, C-binär) | `mmdc` (Node.js + headless Chromium) |
+| Renderingshastighet | Millisekunder | ~1–2 sekunder per nytt diagram (cachas) |
+| Styrka | Grafer, träd, arkitektur, exakt nodlayout | Sekvensdiagram, flöden, UML, tillstånd |
+| Utdata i `sidoc` | Vektor-PDF (PDF) & 300 DPI PNG (EPUB) | Vektor-PDF (PDF) & högupplöst PNG (EPUB) |
+
+---
+
 # Testning och felsökning
 
 ## Köra testsviten
@@ -1140,6 +1266,19 @@ Testsviten i `tests/run_tests.sh` verifierar fem delar:
 5. Fullständigt end-to-end-test av C11-demonen `bin/sidocd -d` med automatisk
    rendering av både enskilda filer och flerkapitelsböcker i nästlade
    underkataloger samt ren nedstängning via `SIGTERM`.
+
+## Felloggar i `rendered/` (`<namn>.err`)
+
+Om en rendering misslyckas (t.ex. på grund av ett LaTeX-fel, saknad
+kapitelfil i `book.yaml`, ogiltig `formats`-inställning eller ett diagramfel)
+skriver `sidoc-render` alla felmeddelanden till en fil med samma basnamn och
+ändelsen **`.err`** i utdatakatalogen (t.ex. `rendered/rapport.err` eller
+`rendered/example-book.err`).
+
+- Befintliga fungerande `.epub`- och `.pdf`-filer i `rendered/` skrivs aldrig
+  över vid fel.
+- Så fort dokumentet renderas igen och går igenom utan fel **tas `.err`-filen
+  bort automatiskt**.
 
 ## Vanliga felsökningssteg
 

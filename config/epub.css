@@ -177,3 +177,25 @@ img.math-display {
   height: auto;
   border: 0;
 }
+
+/* Renderade diagram (Graphviz/Mermaid/PlantUML) */
+div.diagram-wrapper,
+figure.diagram-figure {
+  text-align: center;
+  margin: 1.2em auto;
+  page-break-inside: avoid;
+}
+
+img.diagram {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border: 0;
+}
+
+figure.diagram-figure figcaption {
+  font-size: 0.9em;
+  color: #475569;
+  margin-top: 0.4em;
+  font-style: italic;
+}

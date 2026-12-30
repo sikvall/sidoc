@@ -190,6 +190,106 @@ static bool read_book_output_name(const char *book_yaml, char *out_name, size_t 
     return found;
 }
 
+/* Parse optional `formats:` from a YAML file or Markdown frontmatter.
+ * Returns true if `formats:` was explicitly set, setting *out_epub / *out_pdf. */
+static bool parse_formats_from_file(const char *path, bool is_md,
+                                    bool *out_epub, bool *out_pdf) {
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        return false;
+    }
+
+    char line[1024];
+    if (is_md) {
+        if (!fgets(line, sizeof(line), fp)) {
+            fclose(fp);
+            return false;
+        }
+        char *s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (strncmp(s, "---", 3) != 0 || (s[3] != '\n' && s[3] != '\r' && s[3] != '\0')) {
+            fclose(fp);
+            return false;
+        }
+    }
+
+    bool found = false;
+    bool in_list = false;
+    bool epub = false;
+    bool pdf = false;
+
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        char *hash = strchr(line, '#');
+        if (hash) {
+            *hash = '\0';
+        }
+        if (is_md) {
+            char *t = line;
+            while (*t == ' ' || *t == '\t') t++;
+            if ((strncmp(t, "---", 3) == 0 || strncmp(t, "...", 3) == 0) &&
+                (t[3] == '\n' || t[3] == '\r' || t[3] == '\0')) {
+                break;
+            }
+        }
+        if (in_list) {
+            char *p = line;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '-' && (p[1] == ' ' || p[1] == '\t')) {
+                if (strstr(p, "epub") != NULL) epub = true;
+                if (strstr(p, "pdf") != NULL) pdf = true;
+                continue;
+            }
+            if (line[0] != ' ' && line[0] != '\t' && line[0] != '\n' && line[0] != '\r' && line[0] != '\0') {
+                in_list = false;
+            }
+        }
+        if (strncmp(line, "formats", 7) == 0) {
+            char *p = line + 7;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p != ':') {
+                continue;
+            }
+            p++;
+            while (*p == ' ' || *p == '\t') p++;
+            found = true;
+            epub = false;
+            pdf = false;
+            if (*p == '\0' || *p == '\n' || *p == '\r') {
+                in_list = true;
+            } else {
+                if (strstr(p, "epub") != NULL) epub = true;
+                if (strstr(p, "pdf") != NULL) pdf = true;
+                in_list = false;
+            }
+        }
+    }
+
+    fclose(fp);
+    if (found) {
+        *out_epub = epub;
+        *out_pdf = pdf;
+    }
+    return found;
+}
+
+static void resolve_target_formats(const char *config_dir, const char *sidecar_yaml,
+                                   const char *md_file, bool *want_epub, bool *want_pdf) {
+    *want_epub = true;
+    *want_pdf = true;
+
+    char global_meta[PATH_MAX];
+    int n = snprintf(global_meta, sizeof(global_meta), "%s/metadata.yaml", config_dir);
+    if (n > 0 && (size_t)n < sizeof(global_meta)) {
+        parse_formats_from_file(global_meta, false, want_epub, want_pdf);
+    }
+    if (sidecar_yaml && sidecar_yaml[0] != '\0') {
+        parse_formats_from_file(sidecar_yaml, false, want_epub, want_pdf);
+    }
+    if (md_file && md_file[0] != '\0') {
+        parse_formats_from_file(md_file, true, want_epub, want_pdf);
+    }
+}
+
 /* Return newest mtime across all book sources (.md, book*.yaml, .css, .tex) in dir_path. */
 static time_t newest_book_mtime(const char *dir_path) {
     DIR *dir = opendir(dir_path);
@@ -360,9 +460,11 @@ static void scan_md_recursive(const char *dir_path, const config_t *cfg,
                     if (cfg_mtime > newest) {
                         newest = cfg_mtime;
                     }
+                    bool want_epub = true, want_pdf = true;
+                    resolve_target_formats(cfg->config_dir, book_yaml, NULL, &want_epub, &want_pdf);
                     struct stat st_epub, st_pdf;
-                    if (stat(epub_path, &st_epub) != 0 || stat(pdf_path, &st_pdf) != 0 ||
-                        st_epub.st_mtime < newest || st_pdf.st_mtime < newest) {
+                    if ((want_epub && (stat(epub_path, &st_epub) != 0 || st_epub.st_mtime < newest)) ||
+                        (want_pdf && (stat(pdf_path, &st_pdf) != 0 || st_pdf.st_mtime < newest))) {
                         needs_render = true;
                     }
                 }
@@ -423,9 +525,18 @@ static void scan_md_recursive(const char *dir_path, const config_t *cfg,
                 if (cfg_mtime > newest) {
                     newest = cfg_mtime;
                 }
+                char sidecar_yaml[PATH_MAX];
+                sidecar_yaml[0] = '\0';
+                size_t full_len = strlen(full);
+                if (full_len > 3) {
+                    snprintf(sidecar_yaml, sizeof(sidecar_yaml), "%.*s.yaml",
+                             (int)(full_len - 3), full);
+                }
+                bool want_epub = true, want_pdf = true;
+                resolve_target_formats(cfg->config_dir, sidecar_yaml, full, &want_epub, &want_pdf);
                 struct stat st_epub, st_pdf;
-                if (stat(epub_path, &st_epub) != 0 || stat(pdf_path, &st_pdf) != 0 ||
-                    st_epub.st_mtime < newest || st_pdf.st_mtime < newest) {
+                if ((want_epub && (stat(epub_path, &st_epub) != 0 || st_epub.st_mtime < newest)) ||
+                    (want_pdf && (stat(pdf_path, &st_pdf) != 0 || st_pdf.st_mtime < newest))) {
                     needs_render = true;
                 }
             }

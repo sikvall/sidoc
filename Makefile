@@ -29,7 +29,7 @@ src/queue.o: src/queue.c src/queue.h
 
 $(RENDER): src/render.sh | dirs
 	cp src/render.sh $(RENDER)
-	chmod +x $(RENDER) src/render.sh src/mathml2tex.py src/render_math.py
+	chmod +x $(RENDER) src/render.sh src/mathml2tex.py src/render_math.py src/render_diagram.py
 
 test: all
 	@bash tests/run_tests.sh

@@ -476,6 +476,7 @@ defined.
 
 | Key | Target | Example / Default | Description |
 |-----|--------|-------------------|-------------|
+| `formats` | Both | `[epub, pdf]` *(default)* | Select which output formats to build: `[pdf]`, `[epub]`, `[epub, pdf]`, or a single string (`pdf`/`epub`). Works in frontmatter, sidecar/`book.yaml`, or `config/metadata.yaml`. |
 | `title` | Both | `"Project Report"` | Main document title. |
 | `subtitle` | Both | `"Annual Analysis"` | Subtitle shown on the title page and in metadata. |
 | `author` | Both | `["Jane Doe"]` | Author(s) (single string or list). |
@@ -674,7 +675,20 @@ classoption:
 > for landscape two-column pages). This setting applies to PDF only; EPUB
 > remains reflowable according to the reader's column settings.
 
-### Recipe 5: Adjusting EPUB Math Formula Size
+### Recipe 5: Build Only PDF or Only EPUB (`formats`)
+
+If a document or book only needs one output format, set `formats` in YAML
+frontmatter, `<file>.yaml`, `book.yaml`, or globally in `config/metadata.yaml`:
+
+```yaml
+formats:
+  - pdf
+```
+
+(Shorthand `formats: [pdf]` or `formats: epub` also works.) Both `sidoc-render`
+and `sidocd` will skip the omitted format.
+
+### Recipe 6: Adjusting EPUB Math Formula Size
 
 Open `config/math.env` and change `MATH_CSS_SCALE` (for example, from `0.45` to
 `0.40` for slightly smaller formulas, or `0.50` for larger ones). If `sidocd`
@@ -1133,6 +1147,119 @@ operators.
 
 ---
 
+# Diagram Support (Graphviz, Mermaid, and PlantUML)
+
+`sidoc` supports text-based diagrams directly inside Markdown via the Pandoc
+Lua filter `src/diagram_to_img.lua` and helper script `src/render_diagram.py`.
+
+## How Diagram Rendering Works
+
+When you write a fenced code block tagged with a supported diagram language
+(such as `dot` or `mermaid`), `sidoc` converts it automatically:
+
+- **In PDF (XeLaTeX):** Rendered to **vector PDF** for crisp lines and text at
+  any zoom level.
+- **In EPUB 3:** Rendered to high-DPI **PNG** (default 300 DPI, configurable
+  via `DIAGRAM_DPI` in `config/math.env`) and deduplicated inside the EPUB
+  archive.
+- **SHA-256 cache:** All rendered diagrams are cached in `.cache/diagrams/`
+  (configurable via `SIDOC_DIAGRAM_CACHE`). Unchanged diagrams are never
+  re-rendered.
+- **Block attributes:** Attach optional `caption`, `width`, and `height`
+  attributes directly on the fence, e.g.
+  ```` ```{.dot caption="Architecture" width="80%"} ````.
+
+## Graphviz (`dot`, `graphviz`, `neato`, `fdp`, `circo`, `twopi`)
+
+**Graphviz** is a fast, native C tool with no browser dependency – ideal for
+architecture diagrams, pipelines, dependency trees, and network graphs.
+
+| Fence Class | Layout Engine | Best Suited For |
+|-------------|---------------|-----------------|
+| `dot` / `graphviz` | `dot` | Directed graphs, hierarchies, and flowcharts |
+| `neato` | `neato` | Undirected network graphs (spring model) |
+| `fdp` | `fdp` | Larger undirected graphs and clusters |
+| `circo` | `circo` | Circular and cyclic layouts |
+| `twopi` | `twopi` | Radial tree layouts |
+
+### Graphviz Example
+
+````markdown
+```{.dot caption="Sidoc build pipeline" width="85%"}
+digraph G {
+  rankdir=LR;
+  node [shape=box, style=rounded];
+  Markdown -> Pandoc;
+  Pandoc -> EPUB;
+  Pandoc -> PDF;
+}
+```
+````
+
+Live rendered output in both PDF and EPUB:
+
+```{.dot caption="Sidoc build pipeline" width="85%"}
+digraph G {
+  rankdir=LR;
+  node [shape=box, style=rounded];
+  Markdown -> Pandoc;
+  Pandoc -> EPUB;
+  Pandoc -> PDF;
+}
+```
+
+## Mermaid (`mermaid`)
+
+**Mermaid** is a popular text-based diagram language with concise syntax for
+flowcharts (`flowchart`), sequence diagrams (`sequenceDiagram`), state
+diagrams (`stateDiagram-v2`), class diagrams (`classDiagram`), and ER diagrams
+(`erDiagram`).
+
+### How Mermaid Works Locally
+
+Because Mermaid relies on a browser's SVG/CSS engine for text measurement and
+layout, rendering from the command line requires **`mmdc`**
+(`@mermaid-js/mermaid-cli`), which runs headless Chromium in the background to
+export transparent PNG or vector PDF:
+
+```bash
+# Install Mermaid CLI globally (requires Node.js / npm)
+npm install -g @mermaid-js/mermaid-cli
+```
+
+As soon as `mmdc` is available in `PATH`, ```` ```mermaid ```` blocks work
+automatically in `sidoc` – and thanks to `.cache/diagrams/`, `mmdc` only runs
+when a diagram actually changes. If `mmdc` is not installed, `sidoc-render`
+writes a clear diagnostic message to `rendered/<name>.err`.
+
+### Mermaid Example
+
+````markdown
+```{.mermaid caption="Sequence flow in sidocd" width="80%"}
+sequenceDiagram
+  Editor->>sidocd: Saves file (.md / book.yaml)
+  sidocd->>sidoc-render: Runs job after debounce
+  sidoc-render->>rendered: Atomically writes EPUB and PDF
+```
+````
+
+## PlantUML (`plantuml`)
+
+If `plantuml` is installed in `PATH`, `sidoc` also supports ```` ```plantuml ````
+blocks using the same pipeline (vector PDF for PDF, PNG for EPUB, cached in
+`.cache/diagrams/`).
+
+## Comparison: Graphviz vs. Mermaid
+
+| Aspect | Graphviz (`dot`) | Mermaid (`mermaid`) |
+|--------|------------------|---------------------|
+| External tool | `dot` (Graphviz, native C binary) | `mmdc` (Node.js + headless Chromium) |
+| Render speed | Milliseconds | ~1–2 seconds per new diagram (cached) |
+| Strengths | Graphs, trees, architecture, exact layout | Sequence diagrams, flows, UML, states |
+| Output in `sidoc` | Vector PDF (PDF) & 300 DPI PNG (EPUB) | Vector PDF (PDF) & high-DPI PNG (EPUB) |
+
+---
+
 # Testing and Troubleshooting
 
 ## Running the Test Suite
@@ -1153,6 +1280,18 @@ The test suite in `tests/run_tests.sh` verifies five areas:
 5. End-to-end test of the C11 daemon (`bin/sidocd -d`) covering live file
    creation, nested multi-chapter book watching, automatic rendering, and clean
    shutdown via `SIGTERM`.
+
+## Error Logs in `rendered/` (`<name>.err`)
+
+When a render fails (for example due to a LaTeX error, a missing chapter in
+`book.yaml`, an invalid `formats` value, or a diagram error), `sidoc-render`
+writes the full error output to a sibling **`.err`** file in the output
+directory (e.g. `rendered/report.err` or `rendered/example-book.err`).
+
+- Existing valid `.epub` and `.pdf` outputs in `rendered/` are never
+  overwritten on failure.
+- As soon as a subsequent render succeeds, the `.err` file is **removed
+  automatically**.
 
 ## Common Troubleshooting Steps
 

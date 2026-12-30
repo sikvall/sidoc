@@ -5,7 +5,13 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/sv/1.1.0/) och
 
 ## [0.2.1] - 2026-12-30
 
-Buggfixar i bakgrundsdemonen, bokparsern, byggsystemet och MathML-konverteraren samt genomgångna och kompletterade manualer.
+Buggfixar i bakgrundsdemonen, bokparsern, byggsystemet och MathML-konverteraren, nya funktioner för felloggar (`.err`), valbara format (`formats:`) och diagramstöd (Graphviz/Mermaid/PlantUML) samt genomgångna och kompletterade manualer.
+
+### Tillagt
+
+- **Felloggar i `rendered/` (`<namn>.err` i `src/render.sh`):** Vid byggfel från Pandoc, XeLaTeX, diagramfilter eller saknade bokkapitel skrivs felmeddelandena till `rendered/<namn>.err`. När renderingen sedan lyckas tas `.err`-filen bort automatiskt.
+- **Valbara utdataformat (`formats:` i `src/render.sh`, `src/sidocd.c`):** Styr om ett dokument eller en bok ska renderas till `[epub]`, `[pdf]` eller `[epub, pdf]` via YAML-frontmatter, sidecar/`book.yaml` eller globalt i `config/metadata.yaml`. Respekteras även vid `sidocd`:s uppstartsskanning.
+- **Diagramstöd (`src/diagram_to_img.lua`, `src/render_diagram.py`, `config/epub.css`):** Renderar diagramkodblock (`dot`/`graphviz`/`neato`/`fdp`/`circo`/`twopi`, `mermaid` via `mmdc` samt `plantuml`) med SHA-256-cache i `.cache/diagrams/` – vektor-PDF för PDF och 300 DPI PNG för EPUB, med stöd för `caption`, `width` och `height`.
 
 ### Åtgärdat
 

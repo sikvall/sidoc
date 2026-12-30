@@ -35,7 +35,8 @@ abstract: |
 # geometry:
 #   - margin=2cm              # Byt sidmarginaler
 # documentclass: article      # Byt LaTeX-dokumentklass (t.ex. article, report, book)
-# toc: false                  # Stäng av innehållsförteckning
+# formats: [pdf]              # Rendera enbart PDF (eller [epub], standard: [epub, pdf])
+# toc: false                  # Stäng av innehållsförteckning (i .pdf.yaml/.epub.yaml)
 # number-sections: false      # Stäng av sektionsnumrering
 ---
 
@@ -138,6 +139,21 @@ Nedan visas andragradsformeln skriven i block-MathML:
     </mfrac>
   </mrow>
 </math>
+
+# Diagramexempel (Graphviz)
+
+`sidoc` renderar diagramkodblock automatiskt till vektor-PDF (i PDF) och
+högupplöst PNG (i EPUB) via `src/diagram_to_img.lua` och `.cache/diagrams/`:
+
+```{.dot caption="Översikt över byggflödet i sidoc" width="85%"}
+digraph G {
+  rankdir=LR;
+  node [shape=box, style=rounded];
+  "original/*.md" -> "sidoc-render";
+  "sidoc-render" -> "rendered/*.epub";
+  "sidoc-render" -> "rendered/*.pdf";
+}
+```
 
 # Kodexempel
 
