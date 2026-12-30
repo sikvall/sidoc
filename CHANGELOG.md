@@ -12,6 +12,7 @@ Buggfixar i bakgrundsdemonen, bokparsern, byggsystemet och MathML-konverteraren,
 - **Felloggar i `rendered/` (`<namn>.err` i `src/render.sh`):** Vid byggfel från Pandoc, XeLaTeX, diagramfilter eller saknade bokkapitel skrivs felmeddelandena till `rendered/<namn>.err`. När renderingen sedan lyckas tas `.err`-filen bort automatiskt.
 - **Valbara utdataformat (`formats:` i `src/render.sh`, `src/sidocd.c`):** Styr om ett dokument eller en bok ska renderas till `[epub]`, `[pdf]` eller `[epub, pdf]` via YAML-frontmatter, sidecar/`book.yaml` eller globalt i `config/metadata.yaml`. Respekteras även vid `sidocd`:s uppstartsskanning.
 - **Diagramstöd (`src/diagram_to_img.lua`, `src/render_diagram.py`, `config/epub.css`):** Renderar diagramkodblock (`dot`/`graphviz`/`neato`/`fdp`/`circo`/`twopi`, `mermaid` via `mmdc` samt `plantuml`) med SHA-256-cache i `.cache/diagrams/` – vektor-PDF för PDF och 300 DPI PNG för EPUB, med stöd för `caption`, `width` och `height`.
+- **Länkhantering mellan Markdown-filer (`src/md_links.lua`, `src/render.sh`):** Automatisk omskrivning av lokala `.md`-länkar i både flerkapitelsböcker och fristående dokument. Interna boklänkar (inklusive från underkataloger) blir klickbara `#ankare`-hopp i både PDF och EPUB; korsdokumentlänkar skrivs om till relativa `.pdf`-länkar i PDF (med stöd för `book.yaml` och `output:`) och avlindas till ren text i EPUB. Styrs via metadatanyckeln `md-links: auto | unwrap | keep`, varnar vid trasiga lokala länkar och lämnar externa URL:er orörda.
 
 ### Åtgärdat
 
@@ -25,10 +26,10 @@ Buggfixar i bakgrundsdemonen, bokparsern, byggsystemet och MathML-konverteraren,
 
 - **Kompletterade manualer (`original/manual-se.md`, `original/manual-en.md`):**
   - Nytt eget kapitel om **Diagramstöd (Graphviz, Mermaid och PlantUML)** med live-renderat Graphviz-exempel, installationsanvisningar för `mmdc` samt jämförelsetabell.
-  - Dokumentation för valbara format (`formats:` i YAML-referens + recept) och felloggar (`rendered/<namn>.err`).
+  - Dokumentation för valbara format (`formats:` i YAML-referens + recept), felloggar (`rendered/<namn>.err`) samt Markdown-länkhantering (`md-links:` i YAML-referens + avsnittet om `.md`-länkar).
   - Uppdaterad sammanfattning (`abstract`), katalogöversikt med `original/example-book/`, `-v/--version`-flaggan i snabbstart och flaggtabell, bildsökvägar (`--resource-path`), YAML som kolon-användning samt felsökning för flerkapitelsböcker.
 - **Exempeldokument (`original/example.md`):** Lade till avsnittet **Diagramexempel (Graphviz)** samt utkommenterat `formats: [pdf]`-exempel i frontmatter.
-- **Utökad testsvit (`tests/run_tests.sh`):** Nya automatiserade tester för `formats: [pdf]`, skapande och automatisk borttagning av `.err`-felloggar samt Graphviz `dot`-diagram i både EPUB och PDF (totalt 16 tester).
+- **Utökad testsvit (`tests/run_tests.sh`):** Nya automatiserade tester för `formats: [pdf]`, skapande och automatisk borttagning av `.err`-felloggar, Graphviz `dot`-diagram samt intra-bok- och korsdokumentlänkar i `.md` (inklusive `md-links: unwrap`, trasiga länkar och externa URL:er; totalt 20 tester).
 
 ## [0.2.0] - 2026-12-30
 

@@ -477,6 +477,7 @@ defined.
 | Key | Target | Example / Default | Description |
 |-----|--------|-------------------|-------------|
 | `formats` | Both | `[epub, pdf]` *(default)* | Select which output formats to build: `[pdf]`, `[epub]`, `[epub, pdf]`, or a single string (`pdf`/`epub`). Works in frontmatter, sidecar/`book.yaml`, or `config/metadata.yaml`. |
+| `md-links` | Both | `auto` *(default)* | Controls how local `.md`-to-`.md` links are rendered: `auto` (internal `#` anchors in books; relative `.pdf` links in PDF and plain text in EPUB for cross-doc references), `unwrap` (plain text in PDF too for cross-doc links), or `keep` (leave `.md` links untouched). |
 | `title` | Both | `"Project Report"` | Main document title. |
 | `subtitle` | Both | `"Annual Analysis"` | Subtitle shown on the title page and in metadata. |
 | `author` | Both | `["Jane Doe"]` | Author(s) (single string or list). |
@@ -998,6 +999,28 @@ Here is a longer footnote[^detail].
 > directory plus the book root) and the project root. Keeping images in an
 > `images/` folder next to your `.md` file or inside the book directory works
 > cleanly for both PDF and EPUB.
+
+#### Links Between Markdown Files (`.md`)
+
+The Pandoc Lua filter `src/md_links.lua` resolves local `.md` links
+automatically so the same Markdown source works seamlessly in editors/GitHub,
+PDF, and EPUB:
+
+| Link Type | PDF (`md-links: auto`) | EPUB (`md-links: auto`) |
+|-----------|------------------------|-------------------------|
+| **Intra-book (`book.yaml`)**, e.g. `[Appendix](chapters/03-bilaga.md)` or `[Details](../01-inledning.md#details)` | Clickable internal `#anchor` jump (uses `#fragment` if given, otherwise the target chapter's first heading ID or a fallback anchor) | Clickable internal `#anchor` jump |
+| **Cross-document**, e.g. `[Manual](../manual-se.md)` or a chapter in another book (`../other-book/01.md`) | Relative link to the target's rendered `.pdf` (respecting `book.yaml` and custom `output:` names) | Unwrapped to plain text (preserves prose and keeps the EPUB container valid) |
+| **Broken local `.md` link** (file missing) | Warning on `stderr` + unwrapped to plain text | Warning on `stderr` + unwrapped to plain text |
+| **External URL** (`https://.../README.md`) | Untouched | Untouched |
+
+Cross-document link behavior can be controlled via the `md-links` metadata key
+in YAML frontmatter, sidecar files, `book.yaml`, or `config/metadata.yaml`:
+
+- **`auto`** *(default)*: behavior shown in the table above.
+- **`unwrap`**: keeps intra-book links as clickable `#anchor` jumps, but unwraps
+  cross-document links to plain text in PDF as well (useful when distributing a
+  standalone PDF without sibling files).
+- **`keep`**: disables `.md` link rewriting.
 
 ### Fenced Code Blocks with Syntax Highlighting
 

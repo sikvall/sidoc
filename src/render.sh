@@ -383,6 +383,28 @@ EPUB_RESOURCE_PATH="${RESOURCE_PATH}:${SIDOC_MATH_CACHE}"
 TMP_EPUB="$TMP_DIR/output.epub"
 TMP_PDF="$TMP_DIR/output.pdf"
 
+# Prepare source tracking for src/md_links.lua (intra-book & cross-doc .md links)
+PANDOC_INPUTS=()
+SIDOC_BOOK_FILES_LIST=""
+idx=0
+for f in "${INPUT_FILES[@]}"; do
+  canon_f="$(readlink -f "$f")"
+  SIDOC_BOOK_FILES_LIST="${SIDOC_BOOK_FILES_LIST}${SIDOC_BOOK_FILES_LIST:+$'\n'}${canon_f}"
+  if [[ ${#INPUT_FILES[@]} -gt 1 ]]; then
+    marker_file="$TMP_DIR/src_marker_${idx}.md"
+    printf '<!-- SIDOC_SRC:%s -->\n' "$canon_f" > "$marker_file"
+    PANDOC_INPUTS+=("$marker_file" "$f")
+  else
+    PANDOC_INPUTS+=("$f")
+  fi
+  idx=$((idx + 1))
+done
+
+export SIDOC_ORIGINAL_DIR="$ORIGINAL_DIR"
+export SIDOC_RENDERED_DIR="$RENDERED_DIR"
+export SIDOC_CURRENT_INPUT="$(readlink -f "${INPUT_FILES[0]}")"
+export SIDOC_BOOK_FILES="$SIDOC_BOOK_FILES_LIST"
+
 # Run pandoc from PROJECT_ROOT so relative config paths (e.g. config/header.tex) resolve cleanly
 cd "$PROJECT_ROOT"
 
@@ -392,6 +414,7 @@ status=0
 if [[ "$WANT_EPUB" -eq 1 ]]; then
   EPUB_ARGS=(
     --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
+    --lua-filter="$SRC_DIR/md_links.lua"
     --lua-filter="$SRC_DIR/diagram_to_img.lua"
     --lua-filter="$SRC_DIR/math_to_img.lua"
     --resource-path="$EPUB_RESOURCE_PATH"
@@ -412,7 +435,7 @@ if [[ "$WANT_EPUB" -eq 1 ]]; then
 
   echo "[sidoc-render] EPUB: $REL_LABEL -> ${REL_STEM}.epub"
   : > "$STEP_ERR"
-  if pandoc "${EPUB_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_EPUB" 2>"$STEP_ERR"; then
+  if SIDOC_OUTPUT_FILE="$OUT_EPUB" pandoc "${EPUB_ARGS[@]}" "${PANDOC_INPUTS[@]}" -o "$TMP_EPUB" 2>"$STEP_ERR"; then
     if [[ -s "$STEP_ERR" ]]; then
       cat "$STEP_ERR" >&2
     fi
@@ -433,6 +456,7 @@ fi
 if [[ "$WANT_PDF" -eq 1 ]]; then
   PDF_ARGS=(
     --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
+    --lua-filter="$SRC_DIR/md_links.lua"
     --lua-filter="$SRC_DIR/diagram_to_img.lua"
     --lua-filter="$SRC_DIR/mathml_to_tex.lua"
     --resource-path="$RESOURCE_PATH"
@@ -453,7 +477,7 @@ if [[ "$WANT_PDF" -eq 1 ]]; then
 
   echo "[sidoc-render] PDF:  $REL_LABEL -> ${REL_STEM}.pdf"
   : > "$STEP_ERR"
-  if pandoc "${PDF_ARGS[@]}" "${INPUT_FILES[@]}" -o "$TMP_PDF" 2>"$STEP_ERR"; then
+  if SIDOC_OUTPUT_FILE="$OUT_PDF" pandoc "${PDF_ARGS[@]}" "${PANDOC_INPUTS[@]}" -o "$TMP_PDF" 2>"$STEP_ERR"; then
     if [[ -s "$STEP_ERR" ]]; then
       cat "$STEP_ERR" >&2
     fi

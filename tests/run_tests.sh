@@ -261,7 +261,158 @@ else
 fi
 cleanup_extra
 
-echo "=== 6. End-to-end C11 daemon test (bin/sidocd -d, files + book subdir) ==="
+echo "=== 6. Markdown-to-Markdown links (intra-book & cross-doc) ==="
+TMP_LINK_BOOK="original/_test_links_book"
+TMP_LINK_STANDALONE="original/_test_links_ref.md"
+TMP_LINK_UNWRAP="original/_test_links_unwrap.md"
+
+cleanup_links() {
+  rm -rf "$TMP_LINK_BOOK" "rendered/_test_links_book.epub" "rendered/_test_links_book.pdf" "rendered/_test_links_book.err" \
+         "$TMP_LINK_STANDALONE" "rendered/_test_links_ref.epub" "rendered/_test_links_ref.pdf" "rendered/_test_links_ref.err" \
+         "$TMP_LINK_UNWRAP" "rendered/_test_links_unwrap.epub" "rendered/_test_links_unwrap.pdf" "rendered/_test_links_unwrap.err"
+}
+trap cleanup_links EXIT
+
+mkdir -p "$TMP_LINK_BOOK/sub"
+cat > "$TMP_LINK_BOOK/book.yaml" <<'YAML'
+title: "Link Test Book"
+author: "Test Runner"
+lang: en
+chapters:
+  - 01-intro.md
+  - sub/02-details.md
+  - 03-noheading.md
+YAML
+
+cat > "$TMP_LINK_BOOK/01-intro.md" <<'MD'
+# Introduction {#intro}
+
+See [Details chapter](sub/02-details.md), [Deep section](sub/02-details.md#deep),
+and [Notes without heading](03-noheading.md).
+
+Cross-doc reference to [Example doc](../example.md),
+[External book](../example-book/chapters/03-bilaga.md),
+[Broken target](../does-not-exist.md), and
+[Remote README](https://example.com/repo/README.md).
+MD
+
+cat > "$TMP_LINK_BOOK/sub/02-details.md" <<'MD'
+# Details {#details}
+
+Back to [Introduction](../01-intro.md).
+
+## Deep Dive {#deep}
+
+Some deep details.
+MD
+
+cat > "$TMP_LINK_BOOK/03-noheading.md" <<'MD'
+This chapter intentionally has no Markdown heading.
+MD
+
+LINK_STDERR="$(./bin/sidoc-render "$TMP_LINK_BOOK/book.yaml" 2>&1 >/dev/null || true)"
+if [[ -s rendered/_test_links_book.epub && -s rendered/_test_links_book.pdf ]]; then
+  ok "Link test book rendered to EPUB and PDF"
+else
+  fail "Link test book failed to render"
+fi
+
+if grep -q "broken Markdown link" <<< "$LINK_STDERR"; then
+  ok "Warning emitted on stderr for broken local .md link"
+else
+  fail "Expected warning for broken local .md link, got: $LINK_STDERR"
+fi
+
+python3 - <<'PY'
+import zipfile
+
+with zipfile.ZipFile("rendered/_test_links_book.epub", "r") as zf:
+    xhtmls = [n for n in zf.namelist() if n.endswith(".xhtml") and "nav" not in n]
+    combined = "\n".join(zf.read(n).decode("utf-8") for n in xhtmls)
+
+    assert "SIDOC_SRC" not in combined, "Source marker comment leaked into EPUB!"
+    assert 'href="sub/02-details.md"' not in combined, "Intra-book .md link was not rewritten in EPUB"
+    assert 'href="../01-intro.md"' not in combined, "Parent intra-book .md link was not rewritten in EPUB"
+    assert 'href="../example.md"' not in combined, "Cross-doc .md link was not unwrapped in EPUB"
+    assert 'href="../example.pdf"' not in combined, "Cross-doc .pdf link should not appear in EPUB"
+    assert 'href="../does-not-exist.md"' not in combined, "Broken .md link was not unwrapped in EPUB"
+
+    # Intra-book links must point to internal anchors
+    assert "#details" in combined, "Expected internal #details link in EPUB"
+    assert "#deep" in combined, "Expected internal #deep link in EPUB"
+    assert "#intro" in combined, "Expected internal #intro link in EPUB"
+    assert "sidoc-chapter-" in combined, "Expected fallback anchor for heading-less chapter in EPUB"
+
+    # Cross-doc & broken link text preserved, remote URL untouched
+    assert "Example doc" in combined, "Cross-doc link text should be preserved in EPUB"
+    assert "External book" in combined, "External book link text should be preserved in EPUB"
+    assert "Broken target" in combined, "Broken link text should be preserved in EPUB"
+    assert 'href="https://example.com/repo/README.md"' in combined, "Remote .md URL should be untouched in EPUB"
+PY
+ok "EPUB intra-book anchors, cross-doc unwrapping, and remote URL preservation verified"
+
+# Verify LaTeX output produced by md_links.lua for PDF mode (cross-doc -> .pdf, book -> book.pdf, unwrap mode)
+python3 - <<'PY'
+import os, subprocess, tempfile
+from pathlib import Path
+
+root = Path.cwd()
+orig = root / "original"
+rend = root / "rendered"
+
+chapters = [
+    orig / "_test_links_book/01-intro.md",
+    orig / "_test_links_book/sub/02-details.md",
+    orig / "_test_links_book/03-noheading.md",
+]
+
+env = os.environ.copy()
+env["SIDOC_ORIGINAL_DIR"] = str(orig)
+env["SIDOC_RENDERED_DIR"] = str(rend)
+env["SIDOC_OUTPUT_FILE"] = str(rend / "_test_links_book.pdf")
+env["SIDOC_CURRENT_INPUT"] = str(chapters[0])
+env["SIDOC_BOOK_FILES"] = "\n".join(str(c) for c in chapters)
+
+with tempfile.TemporaryDirectory() as td:
+    inputs = []
+    for i, ch in enumerate(chapters):
+        m = Path(td) / f"m{i}.md"
+        m.write_text(f"<!-- SIDOC_SRC:{ch} -->\n", encoding="utf-8")
+        inputs.extend([str(m), str(ch)])
+
+    tex = subprocess.check_output([
+        "pandoc",
+        "--from=markdown+raw_html+tex_math_dollars+yaml_metadata_block",
+        "--lua-filter=src/md_links.lua",
+        "-t", "latex",
+        *inputs,
+    ], env=env, text=True, stderr=subprocess.DEVNULL)
+
+    assert r"\hyperref[details]{Details chapter}" in tex, f"Expected internal hyperref to details, got:\n{tex}"
+    assert r"\hyperref[deep]{Deep section}" in tex, f"Expected internal hyperref to deep, got:\n{tex}"
+    assert r"\hyperref[intro]{Introduction}" in tex, f"Expected internal hyperref back to intro, got:\n{tex}"
+    assert r"\href{example.pdf}{Example doc}" in tex, f"Expected cross-doc PDF link to example.pdf, got:\n{tex}"
+    assert r"\href{example-book.pdf}{External book}" in tex, f"Expected book target resolved to example-book.pdf, got:\n{tex}"
+    assert r"\href{https://example.com/repo/README.md}{Remote README}" in tex, f"Expected remote URL preserved, got:\n{tex}"
+    assert "does-not-exist" not in tex and "Broken target" in tex, f"Expected broken link unwrapped, got:\n{tex}"
+
+    # Test md-links: unwrap mode in PDF
+    tex_unwrap = subprocess.check_output([
+        "pandoc",
+        "--from=markdown+raw_html+tex_math_dollars+yaml_metadata_block",
+        "--lua-filter=src/md_links.lua",
+        "-M", "md-links=unwrap",
+        "-t", "latex",
+        *inputs,
+    ], env=env, text=True, stderr=subprocess.DEVNULL)
+
+    assert r"\hyperref[details]{Details chapter}" in tex_unwrap, "Intra-book link should remain active in unwrap mode"
+    assert "example.pdf" not in tex_unwrap and "Example doc" in tex_unwrap, "Cross-doc link should unwrap in unwrap mode"
+PY
+ok "PDF intra-book hyperrefs, cross-doc .pdf/book.yaml resolution, and md-links=unwrap verified"
+cleanup_links
+
+echo "=== 7. End-to-end C11 daemon test (bin/sidocd -d, files + book subdir) ==="
 PIDFILE="/tmp/sidocd-test-$$.pid"
 LOGFILE="/tmp/sidocd-test-$$.log"
 DAEMON_MD="original/_test_daemon_live.md"

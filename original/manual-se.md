@@ -469,6 +469,7 @@ placeras.
 | Nyckel | Format | Exempel / Standard | Beskrivning |
 |--------|--------|--------------------|-------------|
 | `formats` | Båda | `[epub, pdf]` *(standard)* | Styr vilka format som byggs: `[pdf]`, `[epub]`, `[epub, pdf]` eller enskild sträng (`pdf`/`epub`). Kan sättas i frontmatter, sidecar/`book.yaml` eller globalt i `config/metadata.yaml`. |
+| `md-links` | Båda | `auto` *(standard)* | Styr hur lokala länkar till andra `.md`-filer hanteras: `auto` (interna `#`-ankare i böcker, relativa `.pdf`-länkar i PDF och ren text i EPUB för korsdokument), `unwrap` (ren text även i PDF för korsdokument) eller `keep` (rör inte `.md`-länkar). |
 | `title` | Båda | `"Projektrapport"` | Dokumentets huvudtitel. |
 | `subtitle` | Båda | `"Årsanalys"` | Undertitel på titelsidan och i metadata. |
 | `author` | Båda | `["Anna Andersson"]` | Författare (enskild sträng eller lista). |
@@ -986,6 +987,27 @@ Här finns en längre fotnot[^detalj].
 > i ordning mot dokumentets egen mapp (och i bokläge även kapitlets mapp samt
 > bokens rotmapp) och projektroten. Lägg därför gärna bilder i en undermapp
 > `bilder/` bredvid `.md`-filen eller i bokmappen.
+
+#### Länkar mellan Markdown-filer (`.md`)
+
+Pandoc-filtret `src/md_links.lua` hanterar lokala länkar till andra `.md`-filer
+automatiskt så att samma källtext fungerar i både GitHub/editorer, PDF och EPUB:
+
+| Länktyp | PDF (`md-links: auto`) | EPUB (`md-links: auto`) |
+|---------|------------------------|-------------------------|
+| **Inom samma bok (`book.yaml`)**, t.ex. `[Bilaga](chapters/03-bilaga.md)` eller `[Detaljer](../01-inledning.md#detaljer)` | Intern klickbar `#ankare`-länk (till `#fragment`, annars kapitlets första rubrik-ID eller reservankare) | Intern klickbar `#ankare`-länk |
+| **Till ett annat dokument**, t.ex. `[Manual](../manual-en.md)` eller kapitel i en annan bok (`../annan-bok/01.md`) | Relativ länk till målfilens renderade `.pdf` (respekterar `book.yaml` och eventuell `output:`) | Avlindas till ren text (bevarar löptexten och håller EPUB-paketet giltigt) |
+| **Trasig lokal `.md`-länk** (filen saknas) | Varning på `stderr` + avlindas till ren text | Varning på `stderr` + avlindas till ren text |
+| **Extern webbadress** (`https://.../README.md`) | Oförändrad | Oförändrad |
+
+Beteendet för korsdokumentlänkar kan styras via metadatanyckeln `md-links` i
+YAML-frontmatter, sidecar-fil, `book.yaml` eller `config/metadata.yaml`:
+
+- **`auto`** *(standard)*: enligt tabellen ovan.
+- **`unwrap`**: behåller interna boklänkar som klickbara `#`-ankare, men
+  avlindar korsdokumentlänkar till ren text även i PDF (praktiskt när en PDF
+  distribueras fristående utan syskonfiler).
+- **`keep`**: stänger av omskrivning av `.md`-länkar.
 
 ### Kodblock med syntaxmarkering
 
