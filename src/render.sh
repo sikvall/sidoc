@@ -413,7 +413,7 @@ status=0
 # --- 1. Render EPUB ---
 if [[ "$WANT_EPUB" -eq 1 ]]; then
   EPUB_ARGS=(
-    --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
+    --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block+autolink_bare_uris
     --lua-filter="$SRC_DIR/md_links.lua"
     --lua-filter="$SRC_DIR/diagram_to_img.lua"
     --lua-filter="$SRC_DIR/math_to_img.lua"
@@ -455,7 +455,7 @@ fi
 # --- 2. Render PDF ---
 if [[ "$WANT_PDF" -eq 1 ]]; then
   PDF_ARGS=(
-    --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block
+    --from=markdown+raw_html+tex_math_dollars+yaml_metadata_block+autolink_bare_uris
     --lua-filter="$SRC_DIR/md_links.lua"
     --lua-filter="$SRC_DIR/diagram_to_img.lua"
     --lua-filter="$SRC_DIR/mathml_to_tex.lua"
