@@ -1,0 +1,17 @@
+# Build artifacts & caches
+bin/sidocd
+bin/sidoc-render
+*.o
+.cache/
+__pycache__/
+*.pyc
+*.log
+*.pid
+*~
+
+# Rendered outputs (generated from original/)
+rendered/*.epub
+rendered/*.pdf
+rendered/**/*.epub
+rendered/**/*.pdf
+!rendered/.gitkeep

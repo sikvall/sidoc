@@ -1,0 +1,73 @@
+/* Standardstil för EPUB genererad av sidoc */
+
+body {
+  font-family: "TeX Gyre Pagella", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  font-size: 1em;
+  line-height: 1.45;
+  margin: 0 1.2em;
+  color: #1a1a1a;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.25;
+  margin-top: 1.4em;
+  margin-bottom: 0.5em;
+  page-break-after: avoid;
+}
+
+code, pre {
+  font-family: "Fira Code", "DejaVu Sans Mono", Consolas, monospace;
+  font-size: 0.9em;
+}
+
+pre {
+  background-color: #f6f8fa;
+  border: 1px solid #e1e4e8;
+  border-radius: 4px;
+  padding: 0.8em 1em;
+  overflow-x: auto;
+  line-height: 1.35;
+}
+
+blockquote {
+  border-left: 3px solid #cbd5e1;
+  margin: 1em 0;
+  padding: 0.2em 1em;
+  color: #475569;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1em 0;
+}
+
+th, td {
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0.4em 0.6em;
+  text-align: left;
+}
+
+/* Renderad matematik (PNG med baslinjejustering) */
+img.math-inline {
+  display: inline;
+  max-width: 100%;
+  height: auto;
+  border: 0;
+  margin: 0 0.08em;
+}
+
+p.math-display-wrapper,
+div.math-display-wrapper {
+  text-align: center;
+  margin: 1em 0;
+  page-break-inside: avoid;
+}
+
+img.math-display {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border: 0;
+}

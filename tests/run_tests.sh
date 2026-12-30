@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+PASS=0
+FAIL=0
+
+ok() {
+  echo "  [OK] $1"
+  PASS=$((PASS + 1))
+}
+
+fail() {
+  echo "  [FAIL] $1" >&2
+  FAIL=$((FAIL + 1))
+}
+
+echo "=== 1. Unit tests: mathml2tex.py ==="
+python3 - <<'PY'
+import sys
+sys.path.insert(0, "src")
+from mathml2tex import mathml_to_tex
+
+cases = [
+    (
+        '<math><mrow><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup></mrow></math>',
+        ['{a}^{2}', '+', '{b}^{2}', '=', '{c}^{2}'],
+    ),
+    (
+        '<math><mfrac><mrow><mo>-</mo><mi>b</mi><mo>&#x00B1;</mo><msqrt><mrow><msup><mi>b</mi><mn>2</mn></msup><mo>-</mo><mn>4</mn><mi>a</mi><mi>c</mi></mrow></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math>',
+        [r'\frac{', r'\pm', r'\sqrt{'],
+    ),
+    (
+        '<math><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>&#x221E;</mi></munderover><mfrac><mn>1</mn><msup><mi>i</mi><mn>2</mn></msup></mfrac></math>',
+        [r'\sum', r'\infty', r'\frac{1}{{i}^{2}}'],
+    ),
+    (
+        '<math><mtable><mtr><mtd><mi>&#x03B1;</mi></mtd><mtd><mi>&#x03B2;</mi></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable></math>',
+        [r'\begin{matrix}', r'\alpha', r'\beta', r'\end{matrix}'],
+    ),
+]
+
+for xml, expected_parts in cases:
+    tex = mathml_to_tex(xml)
+    for part in expected_parts:
+        assert part in tex, f"Expected {part!r} in {tex!r}"
+print("All mathml2tex unit tests passed.")
+PY
+ok "mathml2tex.py unit tests"
+
+echo "=== 2. Direct render: original/example.md -> EPUB & PDF ==="
+./bin/sidoc-render original/example.md
+
+if [[ -s rendered/example.epub ]]; then
+  ok "rendered/example.epub exists and is non-empty"
+else
+  fail "rendered/example.epub missing or empty"
+fi
+
+if [[ -s rendered/example.pdf ]]; then
+  ok "rendered/example.pdf exists and is non-empty"
+else
+  fail "rendered/example.pdf missing or empty"
+fi
+
+# Inspect EPUB contents using Python zipfile
+python3 - <<'PY'
+import zipfile
+
+with zipfile.ZipFile("rendered/example.epub", "r") as zf:
+    names = zf.namelist()
+    pngs = [n for n in names if n.endswith(".png")]
+    assert len(pngs) >= 6, f"Expected >= 6 rendered math PNGs in EPUB, found {len(pngs)}: {pngs}"
+
+    opf = [n for n in names if n.endswith(".opf")][0]
+    opf_text = zf.read(opf).decode("utf-8")
+    assert "Anders Sikvall" in opf_text, "Author missing from EPUB OPF metadata"
+    assert "<dc:language>sv</dc:language>" in opf_text, "Swedish language tag missing from EPUB OPF"
+
+    xhtmls = [n for n in names if n.endswith(".xhtml") and "nav" not in n]
+    combined = "\n".join(zf.read(n).decode("utf-8") for n in xhtmls)
+    assert "math-inline" in combined, "Expected math-inline images in EPUB"
+    assert "math-display" in combined, "Expected math-display images in EPUB"
+    assert "<math" not in combined, "Found unrendered raw <math> tag in EPUB XHTML!"
+    print(f"EPUB verified: {len(pngs)} embedded PNG math images, valid metadata, no raw <math>.")
+PY
+ok "EPUB structure, embedded PNG math, and metadata verified"
+
+# Verify PDF magic header
+if head -c 5 rendered/example.pdf | grep -q "%PDF-"; then
+  ok "rendered/example.pdf has valid %PDF- header"
+else
+  fail "rendered/example.pdf is not a valid PDF"
+fi
+
+echo "=== 3. Per-file config & English language override ==="
+TMP_EN_MD="original/_test_en_override.md"
+TMP_EN_YAML="original/_test_en_override.yaml"
+trap 'rm -f "$TMP_EN_MD" "$TMP_EN_YAML" rendered/_test_en_override.epub rendered/_test_en_override.pdf' EXIT
+
+cat > "$TMP_EN_YAML" <<'YAML'
+author: "Jane Doe"
+lang: en
+YAML
+
+cat > "$TMP_EN_MD" <<'MD'
+---
+title: "English Sidecar Test"
+---
+
+# Overview
+
+Inline math $\alpha + \beta = \gamma$ and MathML:
+<math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mn>1</mn><mn>2</mn></mfrac></math>.
+MD
+
+./bin/sidoc-render "$TMP_EN_MD"
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("rendered/_test_en_override.epub", "r") as zf:
+    opf = [n for n in zf.namelist() if n.endswith(".opf")][0]
+    opf_text = zf.read(opf).decode("utf-8")
+    assert "Jane Doe" in opf_text, "Sidecar author missing"
+    assert "<dc:language>en</dc:language>" in opf_text, "Sidecar lang=en missing"
+PY
+if head -c 5 rendered/_test_en_override.pdf | grep -q "%PDF-"; then
+  ok "Per-file sidecar config & lang=en verified (EPUB + PDF)"
+else
+  fail "Per-file PDF generation failed"
+fi
+rm -f "$TMP_EN_MD" "$TMP_EN_YAML" rendered/_test_en_override.epub rendered/_test_en_override.pdf
+
+echo "=== 4. End-to-end C11 daemon test (bin/sidocd -d) ==="
+PIDFILE="/tmp/sidocd-test-$$.pid"
+LOGFILE="/tmp/sidocd-test-$$.log"
+DAEMON_MD="original/_test_daemon_live.md"
+DAEMON_EPUB="rendered/_test_daemon_live.epub"
+DAEMON_PDF="rendered/_test_daemon_live.pdf"
+
+cleanup_daemon() {
+  if [[ -f "$PIDFILE" ]]; then
+    local pid
+    pid="$(cat "$PIDFILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill -TERM "$pid" 2>/dev/null || true
+      sleep 0.5
+    fi
+  fi
+  rm -f "$PIDFILE" "$LOGFILE" "$DAEMON_MD" "$DAEMON_EPUB" "$DAEMON_PDF"
+}
+trap cleanup_daemon EXIT
+
+./bin/sidocd -d -p "$PIDFILE" -l "$LOGFILE" --debounce 150 --no-initial
+
+# Wait for pidfile
+for _ in $(seq 1 20); do
+  [[ -s "$PIDFILE" ]] && break
+  sleep 0.1
+done
+
+if [[ -s "$PIDFILE" ]]; then
+  DPID="$(cat "$PIDFILE")"
+  if kill -0 "$DPID" 2>/dev/null; then
+    ok "sidocd daemon started (PID $DPID)"
+  else
+    fail "sidocd PID $DPID not running"
+  fi
+else
+  fail "sidocd did not create pidfile $PIDFILE"
+fi
+
+# Create a new Markdown file and wait for automatic background rendering
+cat > "$DAEMON_MD" <<'MD'
+---
+title: "Daemon Live Test"
+author: "Test Runner"
+lang: sv
+---
+
+# Automatisk rendering
+
+Formel: $x^2 + y^2 = r^2$.
+MD
+
+FOUND=0
+for _ in $(seq 1 120); do
+  if [[ -s "$DAEMON_EPUB" && -s "$DAEMON_PDF" ]]; then
+    FOUND=1
+    break
+  fi
+  sleep 0.25
+done
+
+if [[ "$FOUND" -eq 1 ]]; then
+  ok "sidocd automatically rendered EPUB and PDF on file creation"
+else
+  echo "--- Daemon log ---" >&2
+  cat "$LOGFILE" >&2 || true
+  fail "Timed out waiting for sidocd to render $DAEMON_MD"
+fi
+
+# Stop daemon cleanly via SIGTERM
+kill -TERM "$DPID"
+STOPPED=0
+for _ in $(seq 1 30); do
+  if ! kill -0 "$DPID" 2>/dev/null && [[ ! -f "$PIDFILE" ]]; then
+    STOPPED=1
+    break
+  fi
+  sleep 0.1
+done
+
+if [[ "$STOPPED" -eq 1 ]]; then
+  ok "sidocd stopped cleanly on SIGTERM and removed pidfile"
+else
+  fail "sidocd did not stop cleanly or left pidfile behind"
+fi
+
+echo "=== Summary: $PASS passed, $FAIL failed ==="
+[[ "$FAIL" -eq 0 ]]

@@ -1,0 +1,10 @@
+# Global Pandoc-konfiguration för EPUB
+# Metadata-standardvärden (bl.a. lang: sv) ligger i config/metadata.yaml
+# så att per-fil sidecar (<fil>.yaml) och YAML-frontmatter alltid kan skriva över dem.
+
+to: epub3
+standalone: true
+toc: true
+epub-chapter-level: 2
+css:
+  - config/epub.css

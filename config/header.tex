@@ -1,0 +1,18 @@
+% Anpassningsbar LaTeX-preamble för sidoc (PDF via XeLaTeX)
+% Här kan du lägga till egna paket, sidhuvud/sidfot och makron.
+
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% Diskret sidhuvud och sidfot
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Mjukare avstånd kring tabeller och kodblock
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}

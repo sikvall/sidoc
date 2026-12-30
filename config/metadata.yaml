@@ -1,0 +1,19 @@
+# Globala metadata-standardvärden för sidoc (PDF & EPUB)
+# Kan skrivas över per dokument via sidecar-fil (<fil>.yaml)
+# eller direkt i respektive .md-fils YAML-frontmatter.
+
+lang: sv
+documentclass: article
+papersize: a4
+fontsize: 10pt
+linestretch: 1.05
+geometry:
+  - margin=2.5cm
+mainfont: "TeX Gyre Pagella"
+sansfont: "Inter"
+monofont: "Fira Code"
+mathfont: "TeX Gyre Pagella Math"
+colorlinks: true
+linkcolor: "NavyBlue"
+urlcolor: "NavyBlue"
+toccolor: "NavyBlue"

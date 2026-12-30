@@ -1,0 +1,10 @@
+# Global Pandoc-konfiguration för LaTeX -> PDF
+# Metadata-standardvärden (fonter, A4, 10pt, 1.05, språk) ligger i config/metadata.yaml
+# så att per-fil sidecar (<fil>.yaml) och YAML-frontmatter alltid kan skriva över dem.
+
+pdf-engine: xelatex
+standalone: true
+toc: true
+number-sections: true
+include-in-header:
+  - config/header.tex
